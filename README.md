@@ -4,7 +4,7 @@ A light WPF sidebar for the Windows Terminal windows you open from it. Requires
 Windows 11, the stable Microsoft Windows Terminal app, and the .NET 11 SDK
 with the Windows desktop runtime. Open TerminalManager.slnx in Rider to edit it.
 
-<img width="647" height="457" alt="terminal-manager-ui" src="https://github.com/user-attachments/assets/50bfff4f-fbe2-47ca-a175-b313ee0a1915" />
+<img width="704" height="443" alt="Terminal manager" src="https://github.com/user-attachments/assets/6cd7ed6e-a93a-476f-a884-8f8aa8083355" />
 
 ---
 
