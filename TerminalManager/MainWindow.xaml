@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Terminal Manager" Width="364" Height="562" MinWidth="288" MinHeight="220"
-        ThemeMode="Light" Background="White" FontFamily="Segoe UI" FontSize="14"
+        WindowState="Maximized" ThemeMode="Light" Background="#F5F5F5" FontFamily="Segoe UI" FontSize="14"
         Foreground="#242424" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
         Loaded="OnLoaded" PreviewKeyDown="OnKeyDown">
     <Window.Resources>
@@ -86,6 +86,16 @@
     </Window.Resources>
 
     <DockPanel Background="White">
+        <DockPanel.Style>
+            <Style TargetType="DockPanel">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                        <Setter Property="HorizontalAlignment" Value="Left" />
+                        <Setter Property="Width" Value="348" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </DockPanel.Style>
         <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Border}"
                 Padding="12">
             <StackPanel>

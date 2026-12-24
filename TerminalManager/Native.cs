@@ -1,4 +1,3 @@
-using System.Drawing;
 using System.Runtime.InteropServices;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -7,52 +6,6 @@ namespace TerminalManager;
 
 internal static partial class Native
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Bounds
-    {
-        internal int Left, Top, Right, Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        internal int Size;
-        internal Bounds Monitor, Work;
-        internal uint Flags;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MinMaxInfo
-    {
-        internal Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
-    }
-
-    [LibraryImport("user32.dll")]
-    private static partial nint MonitorFromWindow(nint window, uint flags);
-
-    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static unsafe partial bool GetMonitorInfo(nint monitor, MonitorInfo* info);
-
-    internal static unsafe void SetSidebarBounds(nint window, nint parameter, int width)
-    {
-        const uint NearestMonitor = 2;
-        var info = new MonitorInfo { Size = sizeof(MonitorInfo) };
-        if (!GetMonitorInfo(MonitorFromWindow(window, NearestMonitor), &info))
-        {
-            return;
-        }
-
-        // WM_GETMINMAXINFO uses monitor-relative coordinates including the invisible
-        // resize frame. Change only maximized bounds, not normal resizing or restore.
-        var limits = (MinMaxInfo*)parameter;
-        var frame = limits->MaxPosition;
-        var work = info.Work;
-        limits->MaxPosition = new Point(work.Left - info.Monitor.Left + frame.X, work.Top - info.Monitor.Top + frame.Y);
-        limits->MaxSize = new Point(Math.Min(width, work.Right - work.Left - 2 * frame.X),
-            work.Bottom - work.Top - 2 * frame.Y);
-    }
-
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool AttachConsole(uint processId);

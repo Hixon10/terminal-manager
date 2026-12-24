@@ -23,7 +23,7 @@ To try the app without installing anything, run
 2. Create more tabs in Windows Terminal as usual. Click a manager row to restore and activate its window. Hover for the local creation time, current tab titles and statuses.
 3. Drag a row to reorder it. Right-click to rename, insert a window after it, or close it. **Esc** cancels editing.
 4. The close button asks Windows Terminal to close normally. If Terminal asks for confirmation and you cancel, the row stays.
-5. Maximize the manager for a full-height sidebar on the left of the current monitor. Tab previews open below or above the hovered row. Restore to resize it normally.
+5. The manager starts maximized. The list stays narrow on the left, with a blank light background covering the rest of the desktop. Restore the window to resize it normally.
 
 Windows launches Terminal separately with a fresh environment. A short-lived
 helper identifies the exact window, then exits. Closing the manager does not

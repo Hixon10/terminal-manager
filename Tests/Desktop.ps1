@@ -104,18 +104,26 @@ try {
     [void]$manager.WaitForInputIdle(8000)
     $handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
     $ui = [AutomationElement]::FromHandle($handle)
-    $normal = $ui.Current.BoundingRectangle
     $work = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
-    [void][DesktopTest.Windows]::ShowWindow($handle, 3)
-    [void](Wait-For 'a narrow left sidebar covering the work area height' {
+    $list = Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller'
+    $maximized = {
         $bounds = $ui.Current.BoundingRectangle
-        [DesktopTest.Windows]::IsZoomed($handle) -and $bounds.Width -le $normal.Width + 2 -and
+        $sidebar = $list.Current.BoundingRectangle
+        [DesktopTest.Windows]::IsZoomed($handle) -and
             [Math]::Abs($bounds.Left - $work.Left) -lt 32 -and [Math]::Abs($bounds.Top - $work.Top) -lt 32 -and
-            [Math]::Abs($bounds.Bottom - $work.Bottom) -lt 32
-    })
+            [Math]::Abs($bounds.Right - $work.Right) -lt 32 -and [Math]::Abs($bounds.Bottom - $work.Bottom) -lt 32 -and
+            [Math]::Abs($sidebar.Left - $work.Left) -lt 2 -and $sidebar.Width -gt 0 -and $sidebar.Width -lt $work.Width
+    }
+    [void](Wait-For 'maximized startup with a narrow left list' $maximized)
+    $listWidth = $list.Current.BoundingRectangle.Width
     [void][DesktopTest.Windows]::ShowWindow($handle, 9)
-    [void](Wait-For 'restore manager bounds' { $ui.Current.BoundingRectangle -eq $normal })
-    Write-Host 'PASS: full-height sidebar and normal-window restore'
+    [void](Wait-For 'restore to the original narrow window' {
+        -not [DesktopTest.Windows]::IsZoomed($handle) -and $ui.Current.BoundingRectangle.Width -lt $work.Width -and
+            [Math]::Abs($list.Current.BoundingRectangle.Width - $listWidth) -lt 4
+    })
+    [void][DesktopTest.Windows]::ShowWindow($handle, 3)
+    [void](Wait-For 'maximize again without stretching the list' $maximized)
+    Write-Host 'PASS: maximized startup, narrow left list, restore and maximize'
     $title = 'Review "branch" ; & 42'
     $ps = Open-TestWindow $title 'powershell'
     $cmd = Open-TestWindow '' 'cmd'
