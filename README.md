@@ -6,6 +6,8 @@ with the Windows desktop runtime. Open TerminalManager.slnx in Rider to edit it.
 
 <img width="647" height="457" alt="terminal-manager-ui" src="https://github.com/user-attachments/assets/50bfff4f-fbe2-47ca-a175-b313ee0a1915" />
 
+---
+
 ## Start
 
 From PowerShell in Q:\src\terminal-manager:
