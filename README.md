@@ -20,7 +20,7 @@ To try the app without installing anything, run
 ~~~
 
 1. In the manager, press **Ctrl+T**, optionally type a label, and press **Enter** or click **+** for Windows PowerShell. The arrow also offers Command Prompt. New terminals open maximized.
-2. Create more tabs in Windows Terminal as usual. Click a manager row to restore and activate its window. Hover for the local creation time, current tab titles and statuses.
+2. Create more tabs in Windows Terminal as usual. The gray line under each name shows the selected tab's folder and Git branch, for example **(Q:\src\fwe - develop)**. Rename edits only your label. Hover for the creation time and each tab's title, status and location. Click the row to activate the window.
 3. Drag a row to reorder it. Right-click to rename, insert a window after it, or close it. **Esc** cancels editing.
 4. The close button asks Windows Terminal to close normally. If Terminal asks for confirmation and you cancel, the row stays.
 5. The manager starts maximized. The list stays narrow on the left, with a blank light background covering the rest of the desktop. Restore the window to resize it normally.
@@ -29,6 +29,13 @@ Windows launches Terminal separately with a fresh environment. A short-lived
 helper identifies the exact window, then exits. Closing the manager does not
 close any terminals. Labels, ordering and tracked windows are memory-only:
 reopening the manager starts an empty list.
+
+Windows Terminal exposes which tab is selected, but not each shell's working
+directory. The manager recognizes the standard PowerShell and Command Prompt
+prompts and remembers each tab's last observed folder while a command runs or
+the tab is in the background. Custom prompts that hide the path may leave it
+unavailable. The manager reads local Git HEAD files, including linked worktrees.
+Outside Git or in detached HEAD state it shows just the folder.
 
 ## Copilot CLI status
 
@@ -43,8 +50,10 @@ already enabled, start Copilot normally. Use **/extensions** to check its status
 
 Red means a question or approval is pending. Otherwise, green means at least
 one Copilot session is working. Gray means no reported work, including shells
-without the extension. The extension sends only the CLI process ID and status
-bytes through a local, current-user pipe, never prompts, tool arguments or output.
+without the extension. The extension sends the CLI process ID and status bytes
+through a local, current-user pipe. For a managed window it also reports the
+session folder at startup and on directory changes, never prompts, tool arguments
+or output.
 
 The manager reads tab labels through Windows UI Automation. It matches a new
 CLI session to a tab by console title, using the selected tab to break ties,
@@ -72,6 +81,7 @@ node --test .\Tests\Copilot.test.mjs
 .\Tests\Desktop.ps1
 ~~~
 
-The desktop check requires a published build, an interactive desktop and no
-running manager. It opens real test windows, sends simulated Copilot statuses
-and terminates its own manager process to check shell independence.
+The desktop check requires Git, a published build, an interactive desktop and no
+running manager. It opens real shell tabs, checks folder and branch changes in
+a temporary repository, sends simulated Copilot statuses and terminates its
+own manager process to check shell independence.

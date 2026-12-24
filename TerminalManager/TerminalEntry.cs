@@ -11,11 +11,13 @@ internal enum ActivityStatus : byte
     Blocked,
 }
 
-internal sealed record TabPreview(string Title, ActivityStatus Status);
+internal sealed record TabPreview(string Title, ActivityStatus Status, string Location);
 
 internal sealed class CopilotActivity(string initialTitle, ActivityStatus status)
 {
     internal ActivityStatus Status { get; set; } = status;
+
+    internal string? Folder { get; set; }
 
     internal string? TabId { get; private set; }
 
@@ -55,6 +57,8 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
 
     public string DisplayTitle => Title.Length == 0 ? "Untitled window" : Title;
 
+    public TabLocation? SelectedLocation { get; private set; }
+
     public DateTime Created { get; } = created.LocalDateTime;
 
     public ActivityStatus Status { get; private set; }
@@ -79,7 +83,7 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
         Notify(nameof(DisplayTitle));
     }
 
-    internal async Task RefreshTabsAsync()
+    internal async Task RefreshTabsAsync(bool preview = false)
     {
         if (refreshing || !Terminal.IsOpen)
         {
@@ -89,18 +93,39 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
         refreshing = true;
         try
         {
-            var snapshot = await Task.Run(() => TabReader.Read(Terminal.Handle)).ConfigureAwait(true);
+            var folders = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (var activity in activities)
+            {
+                if (activity.TabId is not null)
+                {
+                    folders[activity.TabId] = activity.Folder;
+                }
+            }
+
+            var snapshot = await Task.Run(() => TabReader.Read(Terminal.Handle, tabs, folders, preview)).ConfigureAwait(true);
             if (snapshot.Count != 0)
             {
                 tabs = snapshot;
+                var location = tabs.FirstOrDefault(tab => tab.Selected)?.Location;
+                if (SelectedLocation != location)
+                {
+                    SelectedLocation = location;
+                    Notify(nameof(SelectedLocation));
+                }
+
                 foreach (var activity in activities)
                 {
                     activity.Bind(tabs);
                 }
             }
 
-            PreviewMessage = tabs.Count == 0 ? "Tab details unavailable" : string.Empty;
-            Notify(nameof(PreviewMessage));
+            string message = tabs.Count == 0 ? "Tab details unavailable" : string.Empty;
+            if (PreviewMessage != message)
+            {
+                PreviewMessage = message;
+                Notify(nameof(PreviewMessage));
+            }
+
             UpdateStatus();
         }
         finally
@@ -131,7 +156,8 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
         }
 
         var preview = tabs.Select(tab => new TabPreview(tab.Title,
-            EffectiveStatus(activities.Where(activity => activity.TabId == tab.Id)))).ToArray();
+            EffectiveStatus(activities.Where(activity => activity.TabId == tab.Id)),
+            tab.Location?.Label ?? string.Empty)).ToArray();
         if (!Preview.SequenceEqual(preview))
         {
             Preview = preview;

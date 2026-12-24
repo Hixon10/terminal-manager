@@ -215,12 +215,21 @@
                                             <ItemsControl ItemsSource="{Binding Preview}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate>
-                                                        <DockPanel Margin="0,4">
-                                                            <Ellipse Style="{StaticResource Dot}" Margin="0,0,9,0" />
-                                                            <TextBlock Text="{Binding Status}" DockPanel.Dock="Right" Margin="16,0,0,0"
-                                                                       FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
-                                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
-                                                        </DockPanel>
+                                                        <StackPanel Margin="0,4">
+                                                            <DockPanel>
+                                                                <Ellipse Style="{StaticResource Dot}" Margin="0,0,9,0" />
+                                                                <TextBlock Text="{Binding Status}" DockPanel.Dock="Right" Margin="16,0,0,0"
+                                                                           FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center" />
+                                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
+                                                            </DockPanel>
+                                                            <TextBlock x:Name="TabFolder" Text="{Binding Location}" Margin="19,0,0,0"
+                                                                       TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}" />
+                                                        </StackPanel>
+                                                        <DataTemplate.Triggers>
+                                                            <DataTrigger Binding="{Binding Location}" Value="">
+                                                                <Setter TargetName="TabFolder" Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </DataTemplate.Triggers>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
@@ -248,16 +257,30 @@
                                                 Click="CloseTerminal" />
                                         <Button Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch"
                                                 AutomationProperties.Name="{Binding DisplayTitle}" AutomationProperties.ItemStatus="{Binding Status}"
+                                                AutomationProperties.HelpText="{Binding SelectedLocation.Label, FallbackValue=''}"
                                                 PreviewMouseLeftButtonDown="StartDrag" Click="ActivateTerminal">
                                             <DockPanel>
                                                 <Ellipse Style="{StaticResource Dot}" Margin="12,0" />
-                                                <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424"
-                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <DockPanel x:Name="SelectedFolder" HorizontalAlignment="Left"
+                                                               TextElement.FontSize="12" TextElement.Foreground="{StaticResource Muted}">
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedLocation.Suffix}"
+                                                                   MaxWidth="160" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding SelectedLocation.Prefix}" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                </StackPanel>
                                             </DockPanel>
                                         </Button>
                                     </DockPanel>
                                 </Border>
                             </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding SelectedLocation}" Value="{x:Null}">
+                                    <Setter TargetName="SelectedFolder" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

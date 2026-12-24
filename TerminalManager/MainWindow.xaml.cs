@@ -252,17 +252,14 @@ internal sealed partial class MainWindow : Window, IDisposable
             entry.Terminal.Dispose();
         }
 
-        if (preview is not null)
-        {
-            await preview.RefreshTabsAsync().ConfigureAwait(true);
-        }
+        await Task.WhenAll(entries.Select(entry => entry.RefreshTabsAsync(entry == preview))).ConfigureAwait(true);
     }
 
     private async void ReadPreview(object sender, MouseEventArgs e)
     {
         if (pressed is null && sender is FrameworkElement { DataContext: TerminalEntry entry })
         {
-            await entry.RefreshTabsAsync().ConfigureAwait(true);
+            await entry.RefreshTabsAsync(preview: true).ConfigureAwait(true);
         }
     }
 

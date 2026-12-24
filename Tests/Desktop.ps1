@@ -98,12 +98,48 @@ function Expect-Status($state, $name = $title) {
     [void](Wait-For "$state for $name" { (Find-Row $name).Current.ItemStatus -eq $state })
 }
 
+function Send-Folder($client, [string] $folder) {
+    $bytes = [Text.Encoding]::Unicode.GetBytes($folder)
+    $client.WriteByte(0xFF)
+    $client.Write([BitConverter]::GetBytes([uint16]$bytes.Length), 0, 2)
+    $client.Write($bytes, 0, $bytes.Length)
+}
+
+function Expect-Location($label) {
+    [void](Wait-For "selected tab location $label" { (Find-Row $title).Current.HelpText -eq $label })
+}
+
+function Test-TabSwitch($window, $firstLabel) {
+    $terminal = [AutomationElement]::FromHandle($window)
+    $tabItem = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::TabItem)
+    $first = $terminal.FindFirst([TreeScope]::Descendants, $tabItem)
+    Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'NewTabButton' $terminal)
+    $second = Wait-For 'second tab in test window' {
+        $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
+        if ($tabs.Count -eq 2) { $tabs[1] }
+    }
+    try {
+        [void](Wait-For 'new tab has its own shell folder' {
+            $label = (Find-Row $title).Current.HelpText
+            $label -and $label -ne $firstLabel
+        })
+        $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+        Expect-Location $firstLabel
+    } finally {
+        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'CloseButton' $second)
+    }
+}
+
 $owned = @{}
 $manager = Start-Process $exe -PassThru
 try {
     [void]$manager.WaitForInputIdle(8000)
     $handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
-    $ui = [AutomationElement]::FromHandle($handle)
+    # An element obtained before WPF registers its provider stays an empty HWND wrapper.
+    $ui = Wait-For 'manager controls' {
+        $root = [AutomationElement]::FromHandle($handle)
+        if (Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller' $root) { $root }
+    }
     $work = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
     $list = Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller'
     $maximized = {
@@ -127,8 +163,34 @@ try {
     $title = 'Review "branch" ; & 42'
     $ps = Open-TestWindow $title 'powershell'
     $cmd = Open-TestWindow '' 'cmd'
+    $shellFolder = Wait-For 'PowerShell prompt folder' {
+        $label = (Find-Row $title).Current.HelpText
+        if ($label -match '^\([A-Z]:\\.*\)$') { $label }
+    }
+    [void](Wait-For 'Command Prompt folder' { (Find-Row 'Untitled window').Current.HelpText -match '^\([A-Z]:\\.*\)$' })
     Expect-Status 'Idle'
     $running = Connect-Status $ps 0
+    $request = [byte[]]::new(1)
+    if (-not $running.ReadAsync($request, 0, 1).Wait(5000) -or $request[0] -ne 0xFF) {
+        throw 'Missing managed session folder request.'
+    }
+    $repo = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "..\internalstate\test-$([guid]::NewGuid().ToString('N'))")
+    try {
+        $nested = [IO.Directory]::CreateDirectory((Join-Path $repo.FullName 'nested folder')).FullName
+        git -C $repo.FullName init -q --initial-branch=develop --template=
+        if ($LASTEXITCODE) { throw 'Cannot create test repository.' }
+        Send-Folder $running $nested
+        Expect-Location "($nested - develop)"
+        git -C $repo.FullName symbolic-ref HEAD refs/heads/feature/preview
+        if ($LASTEXITCODE) { throw 'Cannot switch the test branch.' }
+        Expect-Location "($nested - feature/preview)"
+        Test-TabSwitch $owned[$ps] "($nested - feature/preview)"
+        Send-Folder $running $env:SystemRoot
+        Expect-Location "($env:SystemRoot)"
+    } finally {
+        [IO.Directory]::Delete($repo.FullName, $true)
+    }
+    Write-Host 'PASS: both shell folders, nested repository, live branch, tab switch and non-Git folder'
     $running.WriteByte(1)
     Expect-Status 'Running'
     Expect-Status 'Idle' 'Untitled window'
@@ -144,6 +206,7 @@ try {
     $running.WriteByte(0)
     Expect-Status 'Idle'
     $running.Dispose()
+    Expect-Location $shellFolder
     Write-Host 'PASS: literal title, independent window status, precedence, disconnect and idle'
 
     [void][DesktopTest.Windows]::ShowWindow($owned[$ps], 6)

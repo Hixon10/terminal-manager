@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.IO;
 using System.IO.Pipes;
+using System.Text;
 using System.Text.Json;
 
 namespace TerminalManager;
@@ -9,6 +10,7 @@ namespace TerminalManager;
 internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries)
 {
     private const string PipeName = "TerminalManager.Copilot.v1";
+    private const byte FolderMessage = 0xFF;
 
     // The listener runs on the dispatcher. Each connection lives exactly as long
     // as its CLI extension, including when the shell or CLI exits unexpectedly.
@@ -65,12 +67,25 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
             entry.Connect(activity);
             try
             {
+                // Request a folder only for a managed window. Older extensions
+                // ignore the request and keep sending one-byte status updates.
+                byte[] message = [FolderMessage];
+                await pipe.WriteAsync(message, cancellationToken).ConfigureAwait(true);
                 await entry.RefreshTabsAsync().ConfigureAwait(true);
-                var status = new byte[1];
-                while (await pipe.ReadAsync(status, cancellationToken).ConfigureAwait(true) != 0 &&
-                    status[0] <= (byte)ActivityStatus.Blocked)
+                while (await pipe.ReadAsync(message, cancellationToken).ConfigureAwait(true) != 0)
                 {
-                    activity.Status = (ActivityStatus)status[0];
+                    if (message[0] == FolderMessage)
+                    {
+                        activity.Folder = await ReadFolderAsync(pipe, cancellationToken).ConfigureAwait(true);
+                        continue;
+                    }
+
+                    if (message[0] > (byte)ActivityStatus.Blocked)
+                    {
+                        return;
+                    }
+
+                    activity.Status = (ActivityStatus)message[0];
                     entry.UpdateStatus();
                 }
             }
@@ -84,5 +99,15 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
         {
             // A disconnected or unidentifiable client has no persistent status.
         }
+    }
+
+    private static async Task<string?> ReadFolderAsync(Stream pipe, CancellationToken cancellationToken)
+    {
+        var length = new byte[2];
+        await pipe.ReadExactlyAsync(length, cancellationToken).ConfigureAwait(false);
+        var bytes = new byte[BinaryPrimitives.ReadUInt16LittleEndian(length)];
+        await pipe.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        string folder = Encoding.Unicode.GetString(bytes);
+        return Path.IsPathFullyQualified(folder) ? folder : null;
     }
 }
