@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace TerminalManager;
@@ -240,14 +241,34 @@ internal sealed partial class MainWindow : Window, IDisposable
         var tab = (TabEntry)((FrameworkElement)sender).DataContext;
         var entry = tab.Window;
         string id = tab.Id;
-        bool activated = entry.Terminal.Activate();
-        bool invoked = await Task.Run(() => TabReader.TryInvoke(entry.Terminal, id, close)).ConfigureAwait(true);
+        bool activationFailed = !close && !entry.Terminal.Activate();
+        nint manager = close ? new WindowInteropHelper(this).Handle : 0;
+        bool keepVisible = close && !Topmost && Native.GetForegroundWindow() == manager;
+        bool invoked;
+        try
+        {
+            // Keep Terminal from flashing over the manager during its native focus change.
+            if (keepVisible)
+            {
+                Topmost = true;
+            }
+
+            invoked = await Task.Run(() => TabReader.TryInvoke(entry.Terminal, id, close, manager)).ConfigureAwait(true);
+        }
+        finally
+        {
+            if (keepVisible)
+            {
+                Topmost = false;
+            }
+        }
+
         await entry.RefreshTabsAsync().ConfigureAwait(true);
         if (!invoked && entry.Terminal.IsOpen && entry.Tabs.Contains(tab))
         {
             ShowError(close ? "Windows Terminal could not close this tab." : "Windows Terminal could not select this tab.");
         }
-        else if (!close && !activated && entry.Terminal.IsOpen)
+        else if (activationFailed && entry.Terminal.IsOpen)
         {
             ShowError("Windows could not bring this terminal to the foreground.");
         }

@@ -54,7 +54,7 @@ internal static class TabReader
         }
     }
 
-    internal static bool TryInvoke(WindowsTerminal terminal, string tabId, bool close)
+    internal static bool TryInvoke(WindowsTerminal terminal, string tabId, bool close, nint manager)
     {
         if (!terminal.IsOpen)
         {
@@ -80,7 +80,13 @@ internal static class TabReader
                     return false;
                 }
 
+                bool keepFocus = Native.GetForegroundWindow() == manager;
                 invoke.Invoke();
+                // Windows Terminal's XAML close button can focus its own window on invocation.
+                if (keepFocus && terminal.IsForeground)
+                {
+                    AutomationElement.FromHandle(manager).SetFocus();
+                }
             }
             else
             {

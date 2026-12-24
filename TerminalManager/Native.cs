@@ -68,6 +68,9 @@ internal static partial class Native
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool SetForegroundWindow(nint window);
 
+    [LibraryImport("user32.dll")]
+    internal static partial nint GetForegroundWindow();
+
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool PostMessage(nint window, uint message, nuint wParam, nint lParam);

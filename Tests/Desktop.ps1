@@ -10,6 +10,10 @@ Add-Type -Name Windows -Namespace DesktopTest -MemberDefinition @'
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
 '@
@@ -135,6 +139,24 @@ function New-TestTab($terminal) {
     }
 }
 
+function Close-TestTab($index) {
+    $button = @(Get-TabButtons $title 'CloseTab')[$index]
+    [void][DesktopTest.Windows]::SetForegroundWindow($handle)
+    if ([DesktopTest.Windows]::GetForegroundWindow() -ne $handle) { $ui.SetFocus() }
+    [void](Wait-For 'manager in front before closing a tab' { [DesktopTest.Windows]::GetForegroundWindow() -eq $handle })
+    $point = [System.Drawing.Point]::new($work.Left + $work.Width / 2, $work.Top + $work.Height / 2)
+    Invoke-Control $button
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $visible = [DesktopTest.Windows]::GetAncestor([DesktopTest.Windows]::WindowFromPoint($point), 2)
+        if ($visible -eq $window) { throw 'The terminal appeared over the manager while closing a tab.' }
+        Start-Sleep -Milliseconds 10
+    } while ($watch.ElapsedMilliseconds -lt 500)
+    if ([DesktopTest.Windows]::GetForegroundWindow() -ne $handle) {
+        throw 'Closing a tab took focus away from Terminal Manager.'
+    }
+}
+
 function Test-TabSwitch($window, $client, $firstLabel) {
     $terminal = [AutomationElement]::FromHandle($window)
     $first = $terminal.FindFirst([TreeScope]::Descendants, $tabItem)
@@ -173,13 +195,21 @@ function Test-TabSwitch($window, $client, $firstLabel) {
         Expect-Location $firstLabel
         $third = New-TestTab $terminal
         [void](Wait-For 'three tabs in the group' { @(Get-TabButtons $title).Count -eq 3 })
-        Invoke-Control (@(Get-TabButtons $title 'CloseTab')[1])
+        Close-TestTab 1
         [void](Wait-For 'closing the middle tab preserves the other tabs and their order' {
             $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
             $rows = @(Get-TabButtons $title)
             $tabs.Count -eq 2 -and [Automation]::Compare($first, $tabs[0]) -and [Automation]::Compare($third, $tabs[1]) -and
                 $rows.Count -eq 2 -and $rows[0].Current.ItemStatus -eq 'Blocked' -and $rows[1].Current.ItemType -eq 'Active tab'
         })
+        [void][DesktopTest.Windows]::ShowWindow($window, 6)
+        [void](Wait-For 'minimized terminal before closing its active tab' { [DesktopTest.Windows]::IsIconic($window) })
+        Close-TestTab 1
+        [void](Wait-For 'only the first tab remains' { @(Get-TabButtons $title).Count -eq 1 })
+        if (-not [DesktopTest.Windows]::IsIconic($window)) { throw 'Closing a tab restored a minimized terminal.' }
+        [void][DesktopTest.Windows]::ShowWindow($window, 9)
+        $third = New-TestTab $terminal
+        [void](Wait-For 'new tab visible before external close' { @(Get-TabButtons $title).Count -eq 2 })
         $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
         Expect-Location $firstLabel
     } finally {

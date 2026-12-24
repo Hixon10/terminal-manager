@@ -17,6 +17,7 @@ internal sealed class WindowsTerminal : IDisposable
     private const string CommandPromptProfile = "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}";
     private const int Restore = 9;
     private const uint CloseMessage = 0x0010;
+    private const uint RootOwner = 3;
     private readonly string marker = "TerminalManager." + Guid.NewGuid().ToString("N");
 
     private WindowsTerminal(nint handle)
@@ -37,6 +38,8 @@ internal sealed class WindowsTerminal : IDisposable
     internal nint Handle { get; }
 
     internal bool IsOpen => Native.GetProp(Handle, marker) == 1;
+
+    internal bool IsForeground => IsOpen && Native.GetAncestor(Native.GetForegroundWindow(), RootOwner) == Handle;
 
     internal static async Task<WindowsTerminal> OpenAsync(Shell shell, CancellationToken cancellationToken)
     {
