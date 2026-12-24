@@ -11,6 +11,7 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
 {
     private const string PipeName = "TerminalManager.Copilot.v1";
     private const byte FolderMessage = 0xFF;
+    private const byte ModelMessage = 0xFE;
 
     // The listener runs on the dispatcher. Each connection lives exactly as long
     // as its CLI extension, including when the shell or CLI exits unexpectedly.
@@ -67,26 +68,34 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
             entry.Connect(activity);
             try
             {
-                // Request a folder only for a managed window. Older extensions
-                // ignore the request and keep sending one-byte status updates.
-                byte[] message = [FolderMessage];
-                await pipe.WriteAsync(message, cancellationToken).ConfigureAwait(true);
+                // Ask only for managed windows. Older extensions expect the folder request first.
+                byte[] requests = [FolderMessage, ModelMessage];
+                await pipe.WriteAsync(requests, cancellationToken).ConfigureAwait(true);
                 await entry.RefreshTabsAsync().ConfigureAwait(true);
+                var message = new byte[1];
                 while (await pipe.ReadAsync(message, cancellationToken).ConfigureAwait(true) != 0)
                 {
                     if (message[0] == FolderMessage)
                     {
-                        activity.Folder = await ReadFolderAsync(pipe, cancellationToken).ConfigureAwait(true);
+                        string folder = await ReadTextAsync(pipe, cancellationToken).ConfigureAwait(true);
+                        activity.Folder = Path.IsPathFullyQualified(folder) ? folder : null;
                         continue;
                     }
 
-                    if (message[0] > (byte)ActivityStatus.Blocked)
+                    if (message[0] == ModelMessage)
+                    {
+                        activity.Model = await ReadTextAsync(pipe, cancellationToken).ConfigureAwait(true);
+                    }
+                    else if (message[0] <= (byte)ActivityStatus.Blocked)
+                    {
+                        activity.Status = (ActivityStatus)message[0];
+                    }
+                    else
                     {
                         return;
                     }
 
-                    activity.Status = (ActivityStatus)message[0];
-                    entry.UpdateStatus();
+                    entry.UpdateActivity();
                 }
             }
             finally
@@ -101,13 +110,12 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
         }
     }
 
-    private static async Task<string?> ReadFolderAsync(Stream pipe, CancellationToken cancellationToken)
+    private static async Task<string> ReadTextAsync(Stream pipe, CancellationToken cancellationToken)
     {
         var length = new byte[2];
         await pipe.ReadExactlyAsync(length, cancellationToken).ConfigureAwait(false);
         var bytes = new byte[BinaryPrimitives.ReadUInt16LittleEndian(length)];
         await pipe.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
-        string folder = Encoding.Unicode.GetString(bytes);
-        return Path.IsPathFullyQualified(folder) ? folder : null;
+        return Encoding.Unicode.GetString(bytes);
     }
 }

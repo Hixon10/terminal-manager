@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
@@ -11,13 +12,51 @@ internal enum ActivityStatus : byte
     Blocked,
 }
 
-internal sealed record TabPreview(string Title, ActivityStatus Status, string Location);
+internal sealed class TabEntry(TerminalEntry window, TerminalTab tab) : INotifyPropertyChanged
+{
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal TerminalEntry Window { get; } = window;
+
+    internal string Id => tab.Id;
+
+    public string Title => tab.Title;
+
+    public bool Selected => tab.Selected;
+
+    public string Location => tab.Location?.Label ?? string.Empty;
+
+    public ActivityStatus Status { get; private set; }
+
+    public string Model { get; private set; } = string.Empty;
+
+    public string Description => $"{Model} {Location}".Trim();
+
+    internal void Update(TerminalTab snapshot, IEnumerable<CopilotActivity> activities)
+    {
+        var sessions = activities.Where(activity => activity.TabId == Id).ToArray();
+        var status = TerminalEntry.EffectiveStatus(sessions);
+        string model = string.Join(", ", sessions.Select(session => session.Model)
+            .Where(name => name.Length != 0).Distinct(StringComparer.Ordinal));
+        if (tab == snapshot && Status == status && Model == model)
+        {
+            return;
+        }
+
+        tab = snapshot;
+        Status = status;
+        Model = model;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+    }
+}
 
 internal sealed class CopilotActivity(string initialTitle, ActivityStatus status)
 {
     internal ActivityStatus Status { get; set; } = status;
 
     internal string? Folder { get; set; }
+
+    internal string Model { get; set; } = string.Empty;
 
     internal string? TabId { get; private set; }
 
@@ -46,7 +85,7 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
     : INotifyPropertyChanged
 {
     private readonly List<CopilotActivity> activities = [];
-    private IReadOnlyList<TerminalTab> tabs = [];
+    private IReadOnlyList<TerminalTab> snapshot = [];
     private bool refreshing;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -63,7 +102,7 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
 
     public ActivityStatus Status { get; private set; }
 
-    public IReadOnlyList<TabPreview> Preview { get; private set; } = [];
+    public ObservableCollection<TabEntry> Tabs { get; } = [];
 
     public string PreviewMessage { get; private set; } = "Reading tabs...";
 
@@ -83,7 +122,7 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
         Notify(nameof(DisplayTitle));
     }
 
-    internal async Task RefreshTabsAsync(bool preview = false)
+    internal async Task RefreshTabsAsync()
     {
         if (refreshing || !Terminal.IsOpen)
         {
@@ -93,40 +132,42 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
         refreshing = true;
         try
         {
+            // A CLI connecting mid-read may belong to a tab missing from this snapshot.
+            var connections = activities.ToArray();
             var folders = new Dictionary<string, string?>(StringComparer.Ordinal);
-            foreach (var activity in activities)
+            foreach (var activity in connections)
             {
-                if (activity.TabId is not null)
+                if (activity.TabId is not null && (activity.Folder is not null || !folders.ContainsKey(activity.TabId)))
                 {
                     folders[activity.TabId] = activity.Folder;
                 }
             }
 
-            var snapshot = await Task.Run(() => TabReader.Read(Terminal.Handle, tabs, folders, preview)).ConfigureAwait(true);
-            if (snapshot.Count != 0)
+            var current = await Task.Run(() => TabReader.Read(Terminal.Handle, snapshot, folders)).ConfigureAwait(true);
+            if (current.Count != 0)
             {
-                tabs = snapshot;
-                var location = tabs.FirstOrDefault(tab => tab.Selected)?.Location;
+                snapshot = current;
+                var location = snapshot.FirstOrDefault(tab => tab.Selected)?.Location;
                 if (SelectedLocation != location)
                 {
                     SelectedLocation = location;
                     Notify(nameof(SelectedLocation));
                 }
 
-                foreach (var activity in activities)
+                foreach (var activity in connections)
                 {
-                    activity.Bind(tabs);
+                    activity.Bind(snapshot);
                 }
             }
 
-            string message = tabs.Count == 0 ? "Tab details unavailable" : string.Empty;
+            string message = snapshot.Count == 0 ? "Tab details unavailable" : string.Empty;
             if (PreviewMessage != message)
             {
                 PreviewMessage = message;
                 Notify(nameof(PreviewMessage));
             }
 
-            UpdateStatus();
+            UpdateActivity();
         }
         finally
         {
@@ -137,16 +178,16 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
     internal void Connect(CopilotActivity activity)
     {
         activities.Add(activity);
-        UpdateStatus();
+        UpdateActivity();
     }
 
     internal void Disconnect(CopilotActivity activity)
     {
         activities.Remove(activity);
-        UpdateStatus();
+        UpdateActivity();
     }
 
-    internal void UpdateStatus()
+    internal void UpdateActivity()
     {
         var status = EffectiveStatus(activities);
         if (Status != status)
@@ -155,13 +196,27 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
             Notify(nameof(Status));
         }
 
-        var preview = tabs.Select(tab => new TabPreview(tab.Title,
-            EffectiveStatus(activities.Where(activity => activity.TabId == tab.Id)),
-            tab.Location?.Label ?? string.Empty)).ToArray();
-        if (!Preview.SequenceEqual(preview))
+        // Retain each button across title and activity changes, including during a click.
+        for (int i = 0; i < snapshot.Count; i++)
         {
-            Preview = preview;
-            Notify(nameof(Preview));
+            var tab = snapshot[i];
+            var row = Tabs.FirstOrDefault(item => item.Id == tab.Id);
+            if (row is null)
+            {
+                row = new TabEntry(this, tab);
+                Tabs.Insert(i, row);
+            }
+            else if (Tabs[i] != row)
+            {
+                Tabs.Move(Tabs.IndexOf(row), i);
+            }
+
+            row.Update(tab, activities);
+        }
+
+        while (Tabs.Count > snapshot.Count)
+        {
+            Tabs.RemoveAt(Tabs.Count - 1);
         }
     }
 

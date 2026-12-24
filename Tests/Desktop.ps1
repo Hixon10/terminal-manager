@@ -1,6 +1,8 @@
 using namespace System.Windows.Automation
 using namespace System.IO.Pipes
 
+param([switch] $ManyTabs)
+
 # Run explicitly on an interactive Windows desktop after Build.ps1.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
@@ -87,10 +89,18 @@ function Open-TestWindow($name, [string] $shell) {
 
 function Connect-Status([uint32] $shellProcessId, [byte] $state) {
     # Match the duplex connection opened by Node's net.createConnection.
-    $client = [NamedPipeClientStream]::new('.', 'TerminalManager.Copilot.v1', 'InOut')
+    $client = [NamedPipeClientStream]::new('.', 'TerminalManager.Copilot.v1', 'InOut', 'Asynchronous')
     $client.Connect(2000)
     $client.Write([BitConverter]::GetBytes($shellProcessId), 0, 4)
     $client.WriteByte($state)
+    $request = [byte[]]::new(1)
+    foreach ($kind in 0xFF, 0xFE) {
+        $read = $client.ReadAsync($request, 0, 1)
+        if (-not $read.Wait(5000) -or $read.Result -ne 1 -or $request[0] -ne $kind) {
+            $client.Dispose()
+            throw "Missing managed session request: $kind"
+        }
+    }
     return $client
 }
 
@@ -98,9 +108,9 @@ function Expect-Status($state, $name = $title) {
     [void](Wait-For "$state for $name" { (Find-Row $name).Current.ItemStatus -eq $state })
 }
 
-function Send-Folder($client, [string] $folder) {
-    $bytes = [Text.Encoding]::Unicode.GetBytes($folder)
-    $client.WriteByte(0xFF)
+function Send-Detail($client, [byte] $kind, [string] $value) {
+    $bytes = [Text.Encoding]::Unicode.GetBytes($value)
+    $client.WriteByte($kind)
     $client.Write([BitConverter]::GetBytes([uint16]$bytes.Length), 0, 2)
     $client.Write($bytes, 0, $bytes.Length)
 }
@@ -109,27 +119,129 @@ function Expect-Location($label) {
     [void](Wait-For "selected tab location $label" { (Find-Row $title).Current.HelpText -eq $label })
 }
 
-function Test-TabSwitch($window, $firstLabel) {
-    $terminal = [AutomationElement]::FromHandle($window)
-    $tabItem = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::TabItem)
-    $first = $terminal.FindFirst([TreeScope]::Descendants, $tabItem)
-    Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'NewTabButton' $terminal)
-    $second = Wait-For 'second tab in test window' {
-        $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
-        if ($tabs.Count -eq 2) { $tabs[1] }
+function Get-TabButtons($name, $id = 'OpenTab') {
+    $group = Find-Row "Tabs in $name"
+    if ($group) {
+        $group.FindAll([TreeScope]::Descendants, [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, $id))
     }
+}
+
+function New-TestTab($terminal) {
+    $count = $terminal.FindAll([TreeScope]::Descendants, $tabItem).Count
+    Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'NewTabButton' $terminal)
+    Wait-For 'new tab in test window' {
+        $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
+        if ($tabs.Count -eq $count + 1) { $tabs[$count] }
+    }
+}
+
+function Test-TabSwitch($window, $client, $firstLabel) {
+    $terminal = [AutomationElement]::FromHandle($window)
+    $first = $terminal.FindFirst([TreeScope]::Descendants, $tabItem)
+    Send-Detail $client 0xFE 'First Model'
+    $client.WriteByte(1)
+    $second = New-TestTab $terminal
     try {
-        [void](Wait-For 'new tab has its own shell folder' {
+        [void](Wait-For 'ordered tab rows with distinct selection, models, folders and statuses' {
             $label = (Find-Row $title).Current.HelpText
-            $label -and $label -ne $firstLabel
+            $rows = @(Get-TabButtons $title)
+            $rows.Count -eq 2 -and $label -and $label -ne $firstLabel -and
+                $rows[0].Current.Name -eq $first.Current.Name -and $rows[1].Current.Name -eq $second.Current.Name -and
+                $rows[0].Current.ItemType -eq 'Tab' -and $rows[1].Current.ItemType -eq 'Active tab' -and
+                $rows[0].Current.ItemStatus -eq 'Running' -and $rows[1].Current.ItemStatus -eq 'Idle' -and
+                $rows[0].Current.HelpText -eq "First Model $firstLabel" -and $rows[1].Current.HelpText -eq $label
+        })
+        Send-Detail $client 0xFE 'Second Model'
+        $client.WriteByte(2)
+        Expect-Status 'Blocked'
+        [void](Wait-For 'model and blocker follow the background tab' {
+            $rows = @(Get-TabButtons $title)
+            $rows[0].Current.HelpText -eq "Second Model $firstLabel" -and $rows[0].Current.ItemStatus -eq 'Blocked' -and
+                $rows[1].Current.ItemStatus -eq 'Idle'
+        })
+        Invoke-Control (Find-Row $title)
+        [void](Wait-For 'window header preserves native selection' {
+            $second.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected
+        })
+        [void][DesktopTest.Windows]::ShowWindow($window, 6)
+        [void](Wait-For 'minimized two-tab terminal' { [DesktopTest.Windows]::IsIconic($window) })
+        Invoke-Control (@(Get-TabButtons $title)[0])
+        [void](Wait-For 'manager restores the window and selects the first native tab' {
+            -not [DesktopTest.Windows]::IsIconic($window) -and $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected -and
+                @(Get-TabButtons $title)[0].Current.ItemType -eq 'Active tab'
+        })
+        Expect-Location $firstLabel
+        $third = New-TestTab $terminal
+        [void](Wait-For 'three tabs in the group' { @(Get-TabButtons $title).Count -eq 3 })
+        Invoke-Control (@(Get-TabButtons $title 'CloseTab')[1])
+        [void](Wait-For 'closing the middle tab preserves the other tabs and their order' {
+            $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
+            $rows = @(Get-TabButtons $title)
+            $tabs.Count -eq 2 -and [Automation]::Compare($first, $tabs[0]) -and [Automation]::Compare($third, $tabs[1]) -and
+                $rows.Count -eq 2 -and $rows[0].Current.ItemStatus -eq 'Blocked' -and $rows[1].Current.ItemType -eq 'Active tab'
         })
         $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
         Expect-Location $firstLabel
     } finally {
-        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'CloseButton' $second)
+        foreach ($tab in $terminal.FindAll([TreeScope]::Descendants, $tabItem)) {
+            if ([Automation]::Compare($second, $tab) -or ($third -and [Automation]::Compare($third, $tab))) {
+                Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'CloseButton' $tab)
+            }
+        }
+    }
+    [void](Wait-For 'externally closed tab leaves the manager' { @(Get-TabButtons $title).Count -eq 1 })
+    $client.WriteByte(0)
+    Write-Host 'PASS: live tab rows, model changes, per-tab status, selection and bidirectional tab close'
+}
+
+function Test-Scrolling {
+    $extra = [Collections.Generic.List[AutomationElement]]::new()
+    try {
+        foreach ($i in 1..5) {
+            $name = "Activity $i"
+            $id = Open-TestWindow $name 'powershell'
+            $terminal = [AutomationElement]::FromHandle($owned[$id])
+            foreach ($j in 2..6) {
+                $extra.Add((New-TestTab $terminal))
+            }
+            [void](Wait-For "six tab rows in $name" { @(Get-TabButtons $name).Count -eq 6 })
+        }
+
+        # Force overflow even on a tall monitor.
+        [void][DesktopTest.Windows]::ShowWindow($handle, 9)
+        $scroll = $list.GetCurrentPattern([ScrollPattern]::Pattern)
+        [void](Wait-For 'vertical overflow without horizontal scrolling' {
+            -not [DesktopTest.Windows]::IsZoomed($handle) -and $scroll.Current.VerticallyScrollable -and
+                -not $scroll.Current.HorizontallyScrollable
+        })
+        $editor = Find-Control ([AutomationElement]::AutomationIdProperty) 'Editor'
+        $top = $editor.Current.BoundingRectangle.Top
+        $scroll.SetScrollPercent(-1, 0)
+        [void](Wait-For 'first group at the top' {
+            $row = (Find-Row 'Activity 1').Current.BoundingRectangle
+            $row.Top -ge $list.Current.BoundingRectangle.Top -and $row.Bottom -le $list.Current.BoundingRectangle.Bottom
+        })
+        $scroll.SetScrollPercent(-1, 100)
+        [void](Wait-For 'last tab fully visible with the editor still fixed' {
+            $row = @(Get-TabButtons 'Activity 5')[5].Current.BoundingRectangle
+            $row.Width -gt 0 -and $row.Top -ge $list.Current.BoundingRectangle.Top -and
+                $row.Bottom -le $list.Current.BoundingRectangle.Bottom -and $editor.Current.BoundingRectangle.Top -eq $top
+        })
+        $target = $terminal.FindAll([TreeScope]::Descendants, $tabItem)[3]
+        Invoke-Control (@(Get-TabButtons 'Activity 5')[3])
+        [void](Wait-For 'fourth native tab selected in the last window' {
+            $target.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected
+        })
+        Write-Host 'PASS: five windows with six tabs each, scrolling and selection by tab identity'
+    } finally {
+        foreach ($tab in $extra) {
+            Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'CloseButton' $tab)
+        }
+        [void][DesktopTest.Windows]::ShowWindow($handle, 3)
     }
 }
 
+$tabItem = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::TabItem)
 $owned = @{}
 $manager = Start-Process $exe -PassThru
 try {
@@ -170,17 +282,13 @@ try {
     [void](Wait-For 'Command Prompt folder' { (Find-Row 'Untitled window').Current.HelpText -match '^\([A-Z]:\\.*\)$' })
     Expect-Status 'Idle'
     $running = Connect-Status $ps 0
-    $request = [byte[]]::new(1)
-    if (-not $running.ReadAsync($request, 0, 1).Wait(5000) -or $request[0] -ne 0xFF) {
-        throw 'Missing managed session folder request.'
-    }
     $repo = New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "..\internalstate\test-$([guid]::NewGuid().ToString('N'))")
     try {
         $nested = [IO.Directory]::CreateDirectory((Join-Path $repo.FullName 'nested folder')).FullName
         git -C $repo.FullName init -q --initial-branch=develop --template=
         if ($LASTEXITCODE) { throw 'Cannot create test repository.' }
         $shortHeight = (Find-Row $title).Current.BoundingRectangle.Height
-        Send-Folder $running $nested
+        Send-Detail $running 0xFF $nested
         Expect-Location "($nested - develop)"
         [void](Wait-For 'sidebar expands for a long location' { $list.Current.BoundingRectangle.Width -gt $listWidth })
         $branch = 'feature/' + ('readability-' * 9) + 'preview'
@@ -191,8 +299,8 @@ try {
             $row = (Find-Row $title).Current.BoundingRectangle
             $row.Height -gt $shortHeight -and $row.Right -le $list.Current.BoundingRectangle.Right
         })
-        Test-TabSwitch $owned[$ps] "($nested - $branch)"
-        Send-Folder $running $env:SystemRoot
+        Test-TabSwitch $owned[$ps] $running "($nested - $branch)"
+        Send-Detail $running 0xFF $env:SystemRoot
         Expect-Location "($env:SystemRoot)"
     } finally {
         [IO.Directory]::Delete($repo.FullName, $true)
@@ -214,6 +322,7 @@ try {
     Expect-Status 'Idle'
     $running.Dispose()
     Expect-Location $shellFolder
+    [void](Wait-For 'disconnected model leaves the shell tab' { @(Get-TabButtons $title)[0].Current.HelpText -eq $shellFolder })
     Write-Host 'PASS: literal title, independent window status, precedence, disconnect and idle'
 
     [void][DesktopTest.Windows]::ShowWindow($owned[$ps], 6)
@@ -230,6 +339,7 @@ try {
     $owned.Remove($cmd)
     Write-Host 'PASS: Command Prompt, blank title and external close'
 
+    if ($ManyTabs) { Test-Scrolling }
     $survivor = Open-TestWindow 'Crash isolation' 'powershell'
     Stop-Process -Id $manager.Id
     if (-not $manager.WaitForExit(4000)) { throw 'Manager did not exit.' }

@@ -104,6 +104,62 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <DataTemplate x:Key="TabDetails">
+            <DockPanel Margin="0,3">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                            Width="74" Margin="12,0,0,0">
+                    <Ellipse Style="{StaticResource Dot}" Width="9" Height="9" Margin="0,0,7,0" />
+                    <TextBlock Text="{Binding Status}" Style="{StaticResource Detail}" />
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TabTitle" Text="{Binding Title}" TextWrapping="Wrap" Foreground="#242424"
+                               FontSize="15" Margin="0,0,10,0" VerticalAlignment="Center" />
+                    <TextBlock x:Name="ActiveLabel" Text="Active tab" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{StaticResource Accent}" Margin="0,0,10,0" VerticalAlignment="Center"
+                               Visibility="Collapsed" />
+                    <Border x:Name="ModelBadge" CornerRadius="4" BorderBrush="{StaticResource Border}"
+                            BorderThickness="1" Background="White" Padding="6,1" Margin="0,0,10,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Model}" Style="{StaticResource Detail}" FontSize="13" />
+                    </Border>
+                    <TextBlock Text="{Binding Location}" Style="{StaticResource Detail}" VerticalAlignment="Center" />
+                </WrapPanel>
+            </DockPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Selected}" Value="True">
+                    <Setter TargetName="TabTitle" Property="FontWeight" Value="SemiBold" />
+                    <Setter TargetName="ActiveLabel" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Model}" Value="">
+                    <Setter TargetName="ModelBadge" Property="Visibility" Value="Collapsed" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <DataTemplate x:Key="TabRow">
+            <Border x:Name="Surface" CornerRadius="6" Background="Transparent" MinHeight="36" Margin="0,1">
+                <DockPanel>
+                    <Border x:Name="Indicator" Width="3" CornerRadius="2" Margin="0,5,0,5" />
+                    <Button DockPanel.Dock="Right" Width="30" Height="30" Margin="4,0,7,0"
+                            Style="{StaticResource Glyph}" Content="&#xE711;" FontSize="12" ToolTip="Close tab"
+                            AutomationProperties.AutomationId="CloseTab"
+                            AutomationProperties.Name="{Binding Title, StringFormat='Close tab {0}'}" Click="CloseTab" />
+                    <Button x:Name="OpenTab" Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch"
+                            Padding="10,1,6,1" Content="{Binding}" ContentTemplate="{StaticResource TabDetails}"
+                            AutomationProperties.Name="{Binding Title}" AutomationProperties.ItemType="Tab"
+                            AutomationProperties.ItemStatus="{Binding Status}" AutomationProperties.HelpText="{Binding Description}"
+                            Click="ActivateTab" />
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <Trigger SourceName="Surface" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Surface" Property="Background" Value="{StaticResource Hover}" />
+                </Trigger>
+                <DataTrigger Binding="{Binding Selected}" Value="True">
+                    <Setter TargetName="Surface" Property="Background" Value="{StaticResource Tint}" />
+                    <Setter TargetName="Indicator" Property="Background" Value="{StaticResource Accent}" />
+                    <Setter TargetName="OpenTab" Property="AutomationProperties.ItemType" Value="Active tab" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </Window.Resources>
 
     <DockPanel Background="White">
@@ -203,78 +259,43 @@
                 <ItemsControl x:Name="Windows" Margin="6,6,6,0">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border MinHeight="54" Padding="0,3" Background="Transparent"
-                                    ToolTipService.InitialShowDelay="350" ToolTipService.ShowDuration="60000"
-                                    MouseEnter="ReadPreview" ToolTipOpening="PositionPreview">
-                                <Border.ContextMenu>
-                                    <ContextMenu Style="{StaticResource PopupMenu}"
+                            <StackPanel x:Name="Group" Margin="0,3,0,0">
+                                <Border x:Name="Header" CornerRadius="8" Background="Transparent" MinHeight="48"
+                                        ToolTipService.InitialShowDelay="350" ToolTipService.ShowDuration="60000"
+                                        ToolTipOpening="PositionPreview">
+                                    <Border.ContextMenu>
+                                        <ContextMenu Style="{StaticResource PopupMenu}"
+                                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="New window after this" Click="NewAfter" />
+                                            <MenuItem Header="Rename" Click="Rename" />
+                                            <Separator />
+                                            <MenuItem Header="Close window" Click="CloseTerminal" />
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <Border.ToolTip>
+                                        <ToolTip Padding="12" Background="White" BorderBrush="{StaticResource Border}"
                                                  DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                        <MenuItem Header="New window after this" Click="NewAfter" />
-                                        <MenuItem Header="Rename" Click="Rename" />
-                                        <Separator />
-                                        <MenuItem Header="Close window" Click="CloseTerminal" />
-                                    </ContextMenu>
-                                </Border.ContextMenu>
-                                <Border.ToolTip>
-                                    <ToolTip Padding="12"
-                                             Background="White" BorderBrush="{StaticResource Border}"
-                                             DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
-                                             Opened="PreviewOpened" Closed="PreviewClosed">
-                                        <StackPanel MinWidth="240">
-                                            <TextBlock Text="{Binding Created, StringFormat='Created {0:yyyy-MM-dd HH:mm}'}"
-                                                       Style="{StaticResource Detail}" Margin="0,0,0,6" />
-                                            <TextBlock Text="{Binding PreviewMessage}" Foreground="{StaticResource Muted}">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding PreviewMessage}" Value="">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                            <ItemsControl ItemsSource="{Binding Preview}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <StackPanel Margin="0,4">
-                                                            <DockPanel>
-                                                                <Ellipse Style="{StaticResource Dot}" Margin="0,0,9,0" />
-                                                                <TextBlock Text="{Binding Status}" DockPanel.Dock="Right" Margin="16,0,0,0"
-                                                                           Style="{StaticResource Detail}" VerticalAlignment="Center" />
-                                                                <TextBlock Text="{Binding Title}" TextWrapping="Wrap" />
-                                                            </DockPanel>
-                                                            <TextBlock x:Name="TabFolder" Text="{Binding Location}" Margin="21,0,0,0"
-                                                                       Style="{StaticResource Detail}" />
-                                                        </StackPanel>
-                                                        <DataTemplate.Triggers>
-                                                            <DataTrigger Binding="{Binding Location}" Value="">
-                                                                <Setter TargetName="TabFolder" Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </DataTemplate.Triggers>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </ToolTip>
-                                </Border.ToolTip>
-                                <Border CornerRadius="8">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Style.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter Property="Background" Value="{StaticResource Hover}" />
-                                                </Trigger>
-                                                <DataTrigger Binding="{Binding Moving}" Value="True">
-                                                    <Setter Property="Background" Value="{StaticResource Tint}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
+                                            <StackPanel MinWidth="240">
+                                                <TextBlock Text="{Binding Created, StringFormat='Created {0:yyyy-MM-dd HH:mm}'}"
+                                                           Style="{StaticResource Detail}" Margin="0,0,0,6" />
+                                                <TextBlock Text="{Binding PreviewMessage}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Detail}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding PreviewMessage}" Value="">
+                                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabDetails}" />
+                                            </StackPanel>
+                                        </ToolTip>
+                                    </Border.ToolTip>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Width="32" Height="32" Margin="4,0,6,0"
-                                                Style="{StaticResource Glyph}" Content="&#xE711;" FontSize="14"
+                                                Style="{StaticResource Glyph}" Content="&#xE711;" FontSize="14" ToolTip="Close window"
                                                 AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Close {0}'}"
                                                 Click="CloseTerminal" />
                                         <Button Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch" Padding="0,0,12,0"
@@ -284,7 +305,8 @@
                                             <DockPanel>
                                                 <Ellipse Style="{StaticResource Dot}" Margin="12,0" />
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424" TextWrapping="Wrap"
+                                                               FontWeight="SemiBold" />
                                                     <TextBlock x:Name="SelectedFolder" Text="{Binding SelectedLocation.Label}"
                                                                Style="{StaticResource Detail}" />
                                                 </StackPanel>
@@ -292,8 +314,17 @@
                                         </Button>
                                     </DockPanel>
                                 </Border>
-                            </Border>
+                                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabRow}" Margin="24,1,0,6"
+                                              AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Tabs in {0}'}" />
+                                <Border Height="1" Background="{StaticResource Border}" Margin="6,0" />
+                            </StackPanel>
                             <DataTemplate.Triggers>
+                                <Trigger SourceName="Header" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Header" Property="Background" Value="{StaticResource Hover}" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding Moving}" Value="True">
+                                    <Setter TargetName="Group" Property="Background" Value="{StaticResource Tint}" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding SelectedLocation}" Value="{x:Null}">
                                     <Setter TargetName="SelectedFolder" Property="Visibility" Value="Collapsed" />
                                 </DataTrigger>

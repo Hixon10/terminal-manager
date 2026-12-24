@@ -9,18 +9,18 @@ internal sealed record TerminalTab(string Id, string Title, bool Selected, TabLo
 internal static class TabReader
 {
     internal static IReadOnlyList<TerminalTab> Read(nint handle, IReadOnlyList<TerminalTab> previous,
-        IReadOnlyDictionary<string, string?> copilotFolders, bool preview)
+        IReadOnlyDictionary<string, string?> copilotFolders)
     {
         try
         {
             var root = AutomationElement.FromHandle(handle);
             var tabs = ReadHeaders(root);
             var result = new List<TerminalTab>(tabs.Count);
+            var locations = new Dictionary<string, TabLocation>(StringComparer.Ordinal);
             foreach (AutomationElement tab in tabs)
             {
-                string id = string.Join('.', tab.GetRuntimeId());
+                string id = TabId(tab);
                 bool selected = tabs.Count == 1 || tab.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty) is true;
-                var location = previous.FirstOrDefault(item => item.Id == id)?.Location;
                 if (!copilotFolders.TryGetValue(id, out string? folder) && selected)
                 {
                     folder = ReadShellFolder(root);
@@ -34,10 +34,12 @@ internal static class TabReader
 
                 // Windows Terminal exposes the text of only the selected tab. Keep
                 // the last prompt for background tabs and while a command is running.
-                folder ??= location?.Folder;
-                if (folder is not null && (selected || preview || folder != location?.Folder))
+                folder ??= previous.FirstOrDefault(item => item.Id == id)?.Location?.Folder;
+                TabLocation? location = null;
+                if (folder is not null && !locations.TryGetValue(folder, out location))
                 {
                     location = TabLocation.Read(folder);
+                    locations.Add(folder, location);
                 }
 
                 result.Add(new TerminalTab(id, tab.Cached.Name, selected, location));
@@ -51,6 +53,49 @@ internal static class TabReader
             return [];
         }
     }
+
+    internal static bool TryInvoke(WindowsTerminal terminal, string tabId, bool close)
+    {
+        if (!terminal.IsOpen)
+        {
+            return false;
+        }
+
+        try
+        {
+            // Resolve the live tab again: indices and titles may have changed since the click.
+            var root = AutomationElement.FromHandle(terminal.Handle);
+            var tab = ReadHeaders(root).Cast<AutomationElement>().FirstOrDefault(item => TabId(item) == tabId);
+            if (tab is null || !terminal.IsOpen)
+            {
+                return false;
+            }
+
+            if (close)
+            {
+                var button = tab.FindFirst(TreeScope.Descendants,
+                    new PropertyCondition(AutomationElement.AutomationIdProperty, "CloseButton"));
+                if (button?.GetCurrentPattern(InvokePattern.Pattern) is not InvokePattern invoke)
+                {
+                    return false;
+                }
+
+                invoke.Invoke();
+            }
+            else
+            {
+                ((SelectionItemPattern)tab.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            }
+
+            return true;
+        }
+        catch (Exception ex) when (Unavailable(ex))
+        {
+            return false;
+        }
+    }
+
+    private static string TabId(AutomationElement tab) => string.Join('.', tab.GetRuntimeId());
 
     private static AutomationElementCollection ReadHeaders(AutomationElement root)
     {

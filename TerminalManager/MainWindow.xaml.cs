@@ -18,7 +18,6 @@ internal sealed partial class MainWindow : Window, IDisposable
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private TerminalEntry? renameTarget;
     private TerminalEntry? insertAfter;
-    private TerminalEntry? preview;
     private TerminalEntry? pressed;
     private Point dragStart;
 
@@ -177,8 +176,9 @@ internal sealed partial class MainWindow : Window, IDisposable
             terminal = null; // Ownership passed to the list until this window is removed.
             EditorBar.IsEnabled = true;
             SetEditor();
+            await entry.RefreshTabsAsync().ConfigureAwait(true);
             await Dispatcher.InvokeAsync(() =>
-                (Windows.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement)?.BringIntoView(),
+                (Windows.ItemContainerGenerator.ContainerFromItem(entry) as FrameworkElement)?.BringIntoView(),
                 DispatcherPriority.Loaded);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
@@ -228,6 +228,31 @@ internal sealed partial class MainWindow : Window, IDisposable
         }
     }
 
+    private async void ActivateTab(object sender, RoutedEventArgs e) =>
+        await InvokeTabAsync(sender, close: false).ConfigureAwait(true);
+
+    private async void CloseTab(object sender, RoutedEventArgs e) =>
+        await InvokeTabAsync(sender, close: true).ConfigureAwait(true);
+
+    private async Task InvokeTabAsync(object sender, bool close)
+    {
+        ErrorMessage.Visibility = Visibility.Collapsed;
+        var tab = (TabEntry)((FrameworkElement)sender).DataContext;
+        var entry = tab.Window;
+        string id = tab.Id;
+        bool activated = entry.Terminal.Activate();
+        bool invoked = await Task.Run(() => TabReader.TryInvoke(entry.Terminal, id, close)).ConfigureAwait(true);
+        await entry.RefreshTabsAsync().ConfigureAwait(true);
+        if (!invoked && entry.Terminal.IsOpen && entry.Tabs.Contains(tab))
+        {
+            ShowError(close ? "Windows Terminal could not close this tab." : "Windows Terminal could not select this tab.");
+        }
+        else if (!close && !activated && entry.Terminal.IsOpen)
+        {
+            ShowError("Windows could not bring this terminal to the foreground.");
+        }
+    }
+
     private async void RefreshWindows(object? sender, EventArgs e)
     {
         for (int i = entries.Count - 1; i >= 0; i--)
@@ -252,30 +277,19 @@ internal sealed partial class MainWindow : Window, IDisposable
             entry.Terminal.Dispose();
         }
 
-        await Task.WhenAll(entries.Select(entry => entry.RefreshTabsAsync(entry == preview))).ConfigureAwait(true);
-    }
-
-    private async void ReadPreview(object sender, MouseEventArgs e)
-    {
-        if (pressed is null && sender is FrameworkElement { DataContext: TerminalEntry entry })
-        {
-            await entry.RefreshTabsAsync(preview: true).ConfigureAwait(true);
-        }
+        await Task.WhenAll(entries.Select(entry => entry.RefreshTabsAsync())).ConfigureAwait(true);
     }
 
     private void PositionPreview(object sender, ToolTipEventArgs e)
     {
         var row = (FrameworkElement)sender;
         var tooltip = (ToolTip)row.ToolTip;
-        bool sidebar = WindowState == WindowState.Maximized;
-        tooltip.Placement = sidebar ? PlacementMode.Bottom : PlacementMode.Right;
-        tooltip.HorizontalOffset = sidebar ? 0 : 6;
-        tooltip.MaxWidth = sidebar ? row.ActualWidth : 640;
+        double space = WindowState == WindowState.Maximized ? ActualWidth - row.ActualWidth - 48 : 640;
+        bool below = space < 300;
+        tooltip.Placement = below ? PlacementMode.Bottom : PlacementMode.Right;
+        tooltip.HorizontalOffset = below ? 0 : 6;
+        tooltip.MaxWidth = below ? row.ActualWidth : Math.Min(640, space);
     }
-
-    private void PreviewOpened(object sender, RoutedEventArgs e) => preview = Entry(sender);
-
-    private void PreviewClosed(object sender, RoutedEventArgs e) => preview = null;
 
     private void StartDrag(object sender, MouseButtonEventArgs e)
     {
