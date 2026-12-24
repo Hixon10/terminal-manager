@@ -179,18 +179,25 @@ try {
         $nested = [IO.Directory]::CreateDirectory((Join-Path $repo.FullName 'nested folder')).FullName
         git -C $repo.FullName init -q --initial-branch=develop --template=
         if ($LASTEXITCODE) { throw 'Cannot create test repository.' }
+        $shortHeight = (Find-Row $title).Current.BoundingRectangle.Height
         Send-Folder $running $nested
         Expect-Location "($nested - develop)"
-        git -C $repo.FullName symbolic-ref HEAD refs/heads/feature/preview
+        [void](Wait-For 'sidebar expands for a long location' { $list.Current.BoundingRectangle.Width -gt $listWidth })
+        $branch = 'feature/' + ('readability-' * 9) + 'preview'
+        git -C $repo.FullName symbolic-ref HEAD "refs/heads/$branch"
         if ($LASTEXITCODE) { throw 'Cannot switch the test branch.' }
-        Expect-Location "($nested - feature/preview)"
-        Test-TabSwitch $owned[$ps] "($nested - feature/preview)"
+        Expect-Location "($nested - $branch)"
+        [void](Wait-For 'long branch wraps within its row' {
+            $row = (Find-Row $title).Current.BoundingRectangle
+            $row.Height -gt $shortHeight -and $row.Right -le $list.Current.BoundingRectangle.Right
+        })
+        Test-TabSwitch $owned[$ps] "($nested - $branch)"
         Send-Folder $running $env:SystemRoot
         Expect-Location "($env:SystemRoot)"
     } finally {
         [IO.Directory]::Delete($repo.FullName, $true)
     }
-    Write-Host 'PASS: both shell folders, nested repository, live branch, tab switch and non-Git folder'
+    Write-Host 'PASS: shell folders, adaptive width, branch wrapping, tab switch and non-Git folder'
     $running.WriteByte(1)
     Expect-Status 'Running'
     Expect-Status 'Idle' 'Untitled window'

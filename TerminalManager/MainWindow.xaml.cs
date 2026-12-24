@@ -270,7 +270,7 @@ internal sealed partial class MainWindow : Window, IDisposable
         bool sidebar = WindowState == WindowState.Maximized;
         tooltip.Placement = sidebar ? PlacementMode.Bottom : PlacementMode.Right;
         tooltip.HorizontalOffset = sidebar ? 0 : 6;
-        tooltip.MaxWidth = sidebar ? row.ActualWidth : 460;
+        tooltip.MaxWidth = sidebar ? row.ActualWidth : 640;
     }
 
     private void PreviewOpened(object sender, RoutedEventArgs e) => preview = Entry(sender);
@@ -313,13 +313,28 @@ internal sealed partial class MainWindow : Window, IDisposable
         }
 
         int current = entries.IndexOf(pressed);
-        if (Windows.ItemContainerGenerator.ContainerFromIndex(current) is FrameworkElement { ActualHeight: > 0 } row)
+        // Wrapped names and paths give rows different heights. Count the other
+        // rows whose midpoint the pointer has passed.
+        int next = 0;
+        for (int i = 0; i < entries.Count; i++)
         {
-            int next = Math.Clamp((int)(e.GetPosition(Windows).Y / row.ActualHeight), 0, entries.Count - 1);
-            if (current != next)
+            if (i == current)
             {
-                entries.Move(current, next);
+                continue;
             }
+
+            if (Windows.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement row ||
+                e.GetPosition(row).Y < row.ActualHeight / 2)
+            {
+                break;
+            }
+
+            next++;
+        }
+
+        if (current >= 0 && current != next)
+        {
+            entries.Move(current, next);
         }
     }
 

@@ -4,11 +4,7 @@ namespace TerminalManager;
 
 internal sealed record TabLocation(string Folder, string? Branch)
 {
-    public string Prefix => $"({Folder}";
-
-    public string Suffix => Branch is null ? ")" : $" - {Branch})";
-
-    public string Label => Prefix + Suffix;
+    public string Label => Branch is null ? $"({Folder})" : $"({Folder} - {Branch})";
 
     internal static TabLocation Read(string folder) => new(folder, ReadBranch(folder));
 
