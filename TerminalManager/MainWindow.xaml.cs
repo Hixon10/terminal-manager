@@ -5,7 +5,10 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace TerminalManager;
@@ -15,6 +18,7 @@ internal sealed partial class MainWindow : Window, IDisposable
     private readonly ObservableCollection<TerminalEntry> entries = [];
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private readonly double sidebarWidth;
     private TerminalEntry? renameTarget;
     private TerminalEntry? insertAfter;
     private TerminalEntry? preview;
@@ -24,9 +28,29 @@ internal sealed partial class MainWindow : Window, IDisposable
     internal MainWindow()
     {
         InitializeComponent();
+        sidebarWidth = Width;
         Windows.ItemsSource = entries;
         timer.Tick += RefreshWindows;
         SetEditor();
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        var source = (HwndSource)PresentationSource.FromVisual(this);
+        source.AddHook(WindowMessage);
+    }
+
+    private nint WindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int GetMinMaxInfo = 0x0024;
+        if (message == GetMinMaxInfo)
+        {
+            int width = (int)Math.Round(sidebarWidth * VisualTreeHelper.GetDpi(this).DpiScaleX);
+            Native.SetSidebarBounds(hwnd, lParam, width);
+        }
+
+        return 0;
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -263,6 +287,16 @@ internal sealed partial class MainWindow : Window, IDisposable
         {
             await entry.RefreshTabsAsync().ConfigureAwait(true);
         }
+    }
+
+    private void PositionPreview(object sender, ToolTipEventArgs e)
+    {
+        var row = (FrameworkElement)sender;
+        var tooltip = (ToolTip)row.ToolTip;
+        bool sidebar = WindowState == WindowState.Maximized;
+        tooltip.Placement = sidebar ? PlacementMode.Bottom : PlacementMode.Right;
+        tooltip.HorizontalOffset = sidebar ? 0 : 6;
+        tooltip.MaxWidth = sidebar ? row.ActualWidth : 460;
     }
 
     private void PreviewOpened(object sender, RoutedEventArgs e) => preview = Entry(sender);

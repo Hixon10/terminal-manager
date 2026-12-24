@@ -3,10 +3,11 @@ using namespace System.IO.Pipes
 
 # Run explicitly on an interactive Windows desktop after Build.ps1.
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms
 Add-Type -Name Windows -Namespace DesktopTest -MemberDefinition @'
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
 '@
@@ -74,6 +75,7 @@ function Open-TestWindow($name, [string] $shell) {
         throw 'Test shell is not in Windows Terminal.'
     }
     $script:owned[$shellProcessId] = $hwnd
+    [void](Wait-For "maximized $shell window" { [DesktopTest.Windows]::IsZoomed($hwnd) })
     $label = if ($name) { $name } else { 'Untitled window' }
     [void](Wait-For "list entry for $label" {
         $errorLabel = Find-Control ([AutomationElement]::AutomationIdProperty) 'ErrorMessage'
@@ -84,7 +86,8 @@ function Open-TestWindow($name, [string] $shell) {
 }
 
 function Connect-Status([uint32] $shellProcessId, [byte] $state) {
-    $client = [NamedPipeClientStream]::new('.', 'TerminalManager.Copilot.v1', 'Out')
+    # Match the duplex connection opened by Node's net.createConnection.
+    $client = [NamedPipeClientStream]::new('.', 'TerminalManager.Copilot.v1', 'InOut')
     $client.Connect(2000)
     $client.Write([BitConverter]::GetBytes($shellProcessId), 0, 4)
     $client.WriteByte($state)
@@ -101,11 +104,24 @@ try {
     [void]$manager.WaitForInputIdle(8000)
     $handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
     $ui = [AutomationElement]::FromHandle($handle)
+    $normal = $ui.Current.BoundingRectangle
+    $work = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
+    [void][DesktopTest.Windows]::ShowWindow($handle, 3)
+    [void](Wait-For 'a narrow left sidebar covering the work area height' {
+        $bounds = $ui.Current.BoundingRectangle
+        [DesktopTest.Windows]::IsZoomed($handle) -and $bounds.Width -le $normal.Width + 2 -and
+            [Math]::Abs($bounds.Left - $work.Left) -lt 32 -and [Math]::Abs($bounds.Top - $work.Top) -lt 32 -and
+            [Math]::Abs($bounds.Bottom - $work.Bottom) -lt 32
+    })
+    [void][DesktopTest.Windows]::ShowWindow($handle, 9)
+    [void](Wait-For 'restore manager bounds' { $ui.Current.BoundingRectangle -eq $normal })
+    Write-Host 'PASS: full-height sidebar and normal-window restore'
     $title = 'Review "branch" ; & 42'
     $ps = Open-TestWindow $title 'powershell'
     $cmd = Open-TestWindow '' 'cmd'
     Expect-Status 'Idle'
-    $running = Connect-Status $ps 1
+    $running = Connect-Status $ps 0
+    $running.WriteByte(1)
     Expect-Status 'Running'
     Expect-Status 'Idle' 'Untitled window'
     $other = Connect-Status $cmd 2

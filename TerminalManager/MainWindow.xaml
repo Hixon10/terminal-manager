@@ -58,9 +58,12 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <DataTemplate x:Key="IconContent">
+            <TextBlock Text="{Binding}" FontFamily="Segoe Fluent Icons" />
+        </DataTemplate>
         <Style x:Key="Glyph" TargetType="Button" BasedOn="{StaticResource Flat}">
             <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+            <Setter Property="ContentTemplate" Value="{StaticResource IconContent}" />
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="{StaticResource Tint}" />
@@ -70,7 +73,7 @@
         </Style>
         <Style x:Key="Add" TargetType="Button" BasedOn="{StaticResource Flat}">
             <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="Segoe Fluent Icons" />
+            <Setter Property="ContentTemplate" Value="{StaticResource IconContent}" />
             <Setter Property="FontSize" Value="16" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="Background" Value="{StaticResource Accent}" />
@@ -91,7 +94,7 @@
                             Style="{StaticResource Glyph}" Content="&#xE70D;" FontSize="12"
                             ToolTip="Choose shell" AutomationProperties.Name="Choose shell" Click="ShowShellMenu">
                         <Button.ContextMenu>
-                            <ContextMenu Placement="Bottom">
+                            <ContextMenu Placement="Bottom" FontSize="14">
                                 <MenuItem Header="Windows PowerShell" Click="SubmitDefault" />
                                 <MenuItem Header="Command Prompt" Click="SubmitCommandPrompt" />
                             </ContextMenu>
@@ -171,7 +174,7 @@
                         <DataTemplate>
                             <Border Height="44" Padding="0,2" Background="Transparent"
                                     ToolTipService.InitialShowDelay="350" ToolTipService.ShowDuration="60000"
-                                    MouseEnter="ReadPreview">
+                                    MouseEnter="ReadPreview" ToolTipOpening="PositionPreview">
                                 <Border.ContextMenu>
                                     <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                         <MenuItem Header="New window after this" Click="NewAfter" />
@@ -181,7 +184,7 @@
                                     </ContextMenu>
                                 </Border.ContextMenu>
                                 <Border.ToolTip>
-                                    <ToolTip Placement="Right" HorizontalOffset="6" Padding="12" MaxWidth="460"
+                                    <ToolTip Padding="12"
                                              Background="White" BorderBrush="{StaticResource Border}"
                                              DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}"
                                              Opened="PreviewOpened" Closed="PreviewClosed">

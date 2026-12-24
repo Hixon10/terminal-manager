@@ -23,7 +23,9 @@ internal sealed class CopilotListener(IReadOnlyCollection<TerminalEntry> entries
 
     private static async Task<NamedPipeServerStream> AcceptAsync(CancellationToken cancellationToken)
     {
-        var pipe = new NamedPipeServerStream(PipeName, PipeDirection.In,
+        // Node's net.Socket closes its writable side on EOF. An input-only Windows
+        // pipe gives it EOF immediately after the header, before any status changes.
+        var pipe = new NamedPipeServerStream(PipeName, PipeDirection.InOut,
             NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
             PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
         try

@@ -79,7 +79,7 @@ internal sealed class WindowsTerminal : IDisposable
         var launcher = (IApplicationActivationManager)Activator.CreateInstance(type)!;
         try
         {
-            launcher.ActivateApplication(AppId, $"-w new new-tab --reloadEnvironment {command}", 0);
+            launcher.ActivateApplication(AppId, $"-w new --maximized new-tab --reloadEnvironment {command}", 0);
         }
         finally
         {

@@ -19,10 +19,11 @@ To try the app without installing anything, run
 .\internalstate\app\TerminalManager.exe
 ~~~
 
-1. In the manager, press **Ctrl+T**, optionally type a label, and press **Enter** or click **+** for Windows PowerShell. The arrow also offers Command Prompt.
+1. In the manager, press **Ctrl+T**, optionally type a label, and press **Enter** or click **+** for Windows PowerShell. The arrow also offers Command Prompt. New terminals open maximized.
 2. Create more tabs in Windows Terminal as usual. Click a manager row to restore and activate its window. Hover for the local creation time, current tab titles and statuses.
 3. Drag a row to reorder it. Right-click to rename, insert a window after it, or close it. **Esc** cancels editing.
 4. The close button asks Windows Terminal to close normally. If Terminal asks for confirmation and you cancel, the row stays.
+5. Maximize the manager for a full-height sidebar on the left of the current monitor. Tab previews open below or above the hovered row. Restore to resize it normally.
 
 Windows launches Terminal separately with a fresh environment. A short-lived
 helper identifies the exact window, then exits. Closing the manager does not
