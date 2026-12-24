@@ -1,0 +1,158 @@
+using namespace System.Windows.Automation
+using namespace System.IO.Pipes
+
+# Run explicitly on an interactive Windows desktop after Build.ps1.
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -Name Windows -Namespace DesktopTest -MemberDefinition @'
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int command);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+'@
+$exe = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\internalstate\app\TerminalManager.exe')).Path
+if (Get-Process -Name TerminalManager -ErrorAction SilentlyContinue) { throw 'Close Terminal Manager before running this test.' }
+
+function Wait-For($description, [scriptblock] $condition) {
+    $end = [DateTime]::UtcNow.AddSeconds(16)
+    do {
+        $result = & $condition
+        if ($result) { return $result }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $end)
+    throw "Timed out: $description"
+}
+
+function Find-Control($property, $value, $root = $ui) {
+    $root.FindFirst([TreeScope]::Descendants, [PropertyCondition]::new($property, $value))
+}
+
+function Invoke-Control($element) {
+    $element.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+}
+
+function Find-Row($name) {
+    Find-Control ([AutomationElement]::NameProperty) $name
+}
+
+function Open-TestWindow($name, [string] $shell) {
+    $editor = Find-Control ([AutomationElement]::AutomationIdProperty) 'Editor'
+    $editor.GetCurrentPattern([ValuePattern]::Pattern).SetValue($name)
+    $before = @(Get-Process -Name $shell -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Id)
+    if ($shell -eq 'cmd') {
+        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'ShellButton')
+        $menuItem = Wait-For 'Command Prompt menu item' {
+            $condition = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty, $manager.Id)
+            foreach ($window in [AutomationElement]::RootElement.FindAll([TreeScope]::Children, $condition)) {
+                $item = Find-Control ([AutomationElement]::NameProperty) 'Command Prompt' $window
+                if ($item) { return $item }
+            }
+        }
+        Invoke-Control $menuItem
+    } else {
+        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'Submit')
+    }
+
+    # Only consider shells created by this launch, not other terminals on the desktop.
+    $shellProcessId = Wait-For "$shell startup" {
+        $filter = "Name='$shell.exe' AND CommandLine LIKE '%TerminalManager.exe%--probe%'"
+        $candidate = @(Get-CimInstance Win32_Process -Filter $filter -Property ProcessId, CommandLine |
+            Where-Object { $_.ProcessId -notin $before -and $_.CommandLine.Contains($exe) })
+        if ($candidate.Count -eq 1) { $candidate[0].ProcessId }
+    }
+    $nonce = [guid]::NewGuid().ToString('N')
+    $server = [NamedPipeServerStream]::new("TerminalManager.Probe.$nonce", 'In', 1, 'Byte', 'Asynchronous, CurrentUserOnly')
+    try {
+        $wait = $server.WaitForConnectionAsync()
+        $helper = Start-Process -FilePath $exe -ArgumentList '--probe', $nonce, $shellProcessId -PassThru
+        if (-not $wait.Wait(5000)) { throw 'Probe did not identify the test shell.' }
+        $location = [IO.StreamReader]::new($server).ReadToEnd() | ConvertFrom-Json
+        if (-not $helper.WaitForExit(3000)) { throw 'Probe did not exit.' }
+    } finally { $server.Dispose() }
+    $hwnd = [IntPtr]$location.Handle
+    if (-not $hwnd -or [AutomationElement]::FromHandle($hwnd).Current.ClassName -ne 'CASCADIA_HOSTING_WINDOW_CLASS') {
+        throw 'Test shell is not in Windows Terminal.'
+    }
+    $script:owned[$shellProcessId] = $hwnd
+    $label = if ($name) { $name } else { 'Untitled window' }
+    [void](Wait-For "list entry for $label" {
+        $errorLabel = Find-Control ([AutomationElement]::AutomationIdProperty) 'ErrorMessage'
+        if ($errorLabel -and $errorLabel.Current.Name) { throw $errorLabel.Current.Name }
+        Find-Row $label
+    })
+    return $shellProcessId
+}
+
+function Connect-Status([uint32] $shellProcessId, [byte] $state) {
+    $client = [NamedPipeClientStream]::new('.', 'TerminalManager.Copilot.v1', 'Out')
+    $client.Connect(2000)
+    $client.Write([BitConverter]::GetBytes($shellProcessId), 0, 4)
+    $client.WriteByte($state)
+    return $client
+}
+
+function Expect-Status($state, $name = $title) {
+    [void](Wait-For "$state for $name" { (Find-Row $name).Current.ItemStatus -eq $state })
+}
+
+$owned = @{}
+$manager = Start-Process $exe -PassThru
+try {
+    [void]$manager.WaitForInputIdle(8000)
+    $handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
+    $ui = [AutomationElement]::FromHandle($handle)
+    $title = 'Review "branch" ; & 42'
+    $ps = Open-TestWindow $title 'powershell'
+    $cmd = Open-TestWindow '' 'cmd'
+    Expect-Status 'Idle'
+    $running = Connect-Status $ps 1
+    Expect-Status 'Running'
+    Expect-Status 'Idle' 'Untitled window'
+    $other = Connect-Status $cmd 2
+    Expect-Status 'Blocked' 'Untitled window'
+    Expect-Status 'Running'
+    $other.Dispose()
+    Expect-Status 'Idle' 'Untitled window'
+    $blocked = Connect-Status $ps 2
+    Expect-Status 'Blocked'
+    $blocked.Dispose()
+    Expect-Status 'Running'
+    $running.WriteByte(0)
+    Expect-Status 'Idle'
+    $running.Dispose()
+    Write-Host 'PASS: literal title, independent window status, precedence, disconnect and idle'
+
+    [void][DesktopTest.Windows]::ShowWindow($owned[$ps], 6)
+    [void](Wait-For 'minimized terminal' { [DesktopTest.Windows]::IsIconic($owned[$ps]) })
+    Invoke-Control (Find-Row $title)
+    [void](Wait-For 'restored terminal' { -not [DesktopTest.Windows]::IsIconic($owned[$ps]) })
+    Invoke-Control (Find-Row "Close $title")
+    [void](Wait-For 'manager close' { -not [DesktopTest.Windows]::IsWindow($owned[$ps]) -and -not (Find-Row $title) })
+    $owned.Remove($ps)
+    Write-Host 'PASS: restore and normal window close from the manager'
+
+    [void][DesktopTest.Windows]::PostMessage($owned[$cmd], 0x10, 0, 0)
+    [void](Wait-For 'external close' { -not [DesktopTest.Windows]::IsWindow($owned[$cmd]) -and -not (Find-Row 'Untitled window') })
+    $owned.Remove($cmd)
+    Write-Host 'PASS: Command Prompt, blank title and external close'
+
+    $survivor = Open-TestWindow 'Crash isolation' 'powershell'
+    Stop-Process -Id $manager.Id
+    if (-not $manager.WaitForExit(4000)) { throw 'Manager did not exit.' }
+    Start-Sleep -Milliseconds 500
+    if (-not [DesktopTest.Windows]::IsWindow($owned[$survivor]) -or -not (Get-Process -Id $survivor)) {
+        throw 'Closing the manager closed its terminal.'
+    }
+    Write-Host 'PASS: the shell and its window survived manager termination'
+} finally {
+    if ($other) { $other.Dispose() }
+    if ($blocked) { $blocked.Dispose() }
+    if ($running) { $running.Dispose() }
+    foreach ($id in $owned.Keys) {
+        if ((Get-Process -Id $id -ErrorAction SilentlyContinue) -and [DesktopTest.Windows]::IsWindow($owned[$id])) {
+            [void][DesktopTest.Windows]::PostMessage($owned[$id], 0x10, 0, 0)
+        }
+    }
+    if (-not $manager.HasExited) { [void]$manager.CloseMainWindow(); [void]$manager.WaitForExit(5000) }
+    $manager.Dispose()
+}

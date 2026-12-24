@@ -1,0 +1,5 @@
+internalstate/
+.vs/
+.idea/
+*.user
+*.suo
