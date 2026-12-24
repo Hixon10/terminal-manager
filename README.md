@@ -20,7 +20,7 @@ To try the app without installing anything, run
 ~~~
 
 1. In the manager, press **Ctrl+T**, optionally type a label, and press **Enter** or click **+** for Windows PowerShell. The arrow also offers Command Prompt. New terminals open maximized.
-2. Create more tabs in Windows Terminal as usual. The gray line under each name shows the selected tab's folder and Git branch, for example **(Q:\src\fwe - develop)**. Rename edits only your label. Hover for the creation time and each tab's title, status and location. Click the row to activate the window.
+2. Create more tabs in Windows Terminal as usual. The gray line under each name shows the selected tab's folder and Git branch, for example **(Q:\src\terminal-manager - develop)**. Rename edits only your label. Hover for the creation time and each tab's title, status and location. Click the row to activate the window.
 3. Drag a row to reorder it. Right-click to rename, insert a window after it, or close it. **Esc** cancels editing.
 4. The close button asks Windows Terminal to close normally. If Terminal asks for confirmation and you cancel, the row stays.
 5. The manager starts maximized. The list grows to fit names and paths on the left, leaving a blank light background on the right. Longer text wraps instead of being cut off. Restore the window to resize it normally.
