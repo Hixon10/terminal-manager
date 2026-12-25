@@ -273,9 +273,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <StackPanel x:Name="Group" Margin="0,3,0,0">
-                                <Border x:Name="Header" CornerRadius="8" Background="Transparent" MinHeight="48"
-                                        ToolTipService.InitialShowDelay="350" ToolTipService.ShowDuration="60000"
-                                        ToolTipOpening="PositionPreview">
+                                <Border x:Name="Header" CornerRadius="8" Background="Transparent" MinHeight="48">
                                     <Border.ContextMenu>
                                         <ContextMenu Style="{StaticResource PopupMenu}"
                                                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
@@ -285,27 +283,6 @@
                                             <MenuItem Header="Close window" Click="CloseTerminal" />
                                         </ContextMenu>
                                     </Border.ContextMenu>
-                                    <Border.ToolTip>
-                                        <ToolTip Padding="12" Background="White" BorderBrush="{StaticResource Border}"
-                                                 DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                            <StackPanel MinWidth="240">
-                                                <TextBlock Text="{Binding TimeLabel}"
-                                                           Style="{StaticResource Detail}" Margin="0,0,0,6" />
-                                                <TextBlock Text="{Binding PreviewMessage}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Detail}">
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding PreviewMessage}" Value="">
-                                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabDetails}" />
-                                            </StackPanel>
-                                        </ToolTip>
-                                    </Border.ToolTip>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Width="32" Height="32" Margin="4,0,6,0"
                                                 Style="{StaticResource Glyph}" Content="&#xE711;" FontSize="14" ToolTip="Close window"
@@ -319,8 +296,12 @@
                                             <DockPanel>
                                                 <Ellipse Style="{StaticResource Dot}" Margin="12,0" />
                                                 <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424" TextWrapping="Wrap"
-                                                               FontWeight="SemiBold" />
+                                                    <WrapPanel>
+                                                        <TextBlock Text="{Binding DisplayTitle}" Foreground="#242424" TextWrapping="Wrap"
+                                                                   FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                                        <TextBlock x:Name="WindowTime" Text="{Binding TimeLabel}" Style="{StaticResource Detail}"
+                                                                   FontSize="13" VerticalAlignment="Center" />
+                                                    </WrapPanel>
                                                     <TextBlock x:Name="SelectedFolder" Text="{Binding SelectedLocation.Label}"
                                                                Style="{StaticResource Detail}" />
                                                 </StackPanel>
@@ -328,7 +309,7 @@
                                         </Button>
                                     </DockPanel>
                                 </Border>
-                                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabRow}" Margin="24,1,0,6"
+                                <ItemsControl ItemsSource="{Binding Tabs}" ItemTemplate="{StaticResource TabRow}" Margin="48,1,0,6"
                                               AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Tabs in {0}'}" />
                                 <Border Height="1" Background="{StaticResource Border}" Margin="6,0" />
                             </StackPanel>

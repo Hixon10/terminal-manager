@@ -112,8 +112,6 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
 
     public ObservableCollection<TabEntry> Tabs { get; } = [];
 
-    public string PreviewMessage { get; private set; } = "Reading tabs...";
-
     public bool Moving
     {
         get;
@@ -166,13 +164,6 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
                 {
                     activity.Bind(snapshot);
                 }
-            }
-
-            string message = snapshot.Count == 0 ? "Tab details unavailable" : string.Empty;
-            if (PreviewMessage != message)
-            {
-                PreviewMessage = message;
-                Notify(nameof(PreviewMessage));
             }
 
             UpdateActivity();

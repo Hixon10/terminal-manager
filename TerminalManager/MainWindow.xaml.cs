@@ -4,8 +4,6 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -367,17 +365,6 @@ internal sealed partial class MainWindow : Window, IDisposable
         }
 
         await Task.WhenAll(entries.Select(entry => entry.RefreshTabsAsync())).ConfigureAwait(true);
-    }
-
-    private void PositionPreview(object sender, ToolTipEventArgs e)
-    {
-        var row = (FrameworkElement)sender;
-        var tooltip = (ToolTip)row.ToolTip;
-        double space = WindowState == WindowState.Maximized ? ActualWidth - row.ActualWidth - 48 : 640;
-        bool below = space < 300;
-        tooltip.Placement = below ? PlacementMode.Bottom : PlacementMode.Right;
-        tooltip.HorizontalOffset = below ? 0 : 6;
-        tooltip.MaxWidth = below ? row.ActualWidth : Math.Min(640, space);
     }
 
     private void StartDrag(object sender, MouseButtonEventArgs e)

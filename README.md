@@ -24,7 +24,7 @@ To try the app without installing anything, run
 ~~~
 
 1. In the manager, press **Ctrl+T**, optionally type a label, and press **Enter** or click **+** for Windows PowerShell. The arrow also offers Command Prompt. New terminals open maximized.
-2. Click a window header to bring it forward without changing tabs. The gray line shows the active tab's folder and Git branch, for example **(Q:\src\terminal-manager - develop)**. Hover for the creation or sync time and tab summary.
+2. Click a window header to bring it forward without changing tabs. The read-only timestamp beside the name shows when the window was **Created** or **Synced**. The gray line below shows the active tab's folder and Git branch, for example **(Q:\src\terminal-manager - develop)**.
 3. Create and reorder tabs in Windows Terminal. The indented rows follow its tab order and titles. Each shows its own status, folder, branch and Copilot model when available. The highlighted **Active tab** is the one selected in that window. Click any row to switch directly to that tab.
 4. Drag a window header to move the whole group. Right-click it to rename just your label, insert a window after it, or close it. **Esc** cancels editing.
 5. The **X** on a tab closes just that tab; the one on a header closes the window. Both use Windows Terminal's normal close behavior. If you cancel a confirmation, the row stays.

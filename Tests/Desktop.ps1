@@ -42,6 +42,15 @@ function Find-Row($name) {
     Find-Control ([AutomationElement]::NameProperty) $name
 }
 
+function Expect-WindowTime($name, $kind) {
+    [void](Wait-For "$kind time inside the window header" {
+        $header = Find-Row $name
+        $time = Find-Control ([AutomationElement]::AutomationIdProperty) 'WindowTime' $header
+        $time -and $time.Current.Name -match "^$kind \d{4}-\d{2}-\d{2} \d{2}:\d{2}$" -and
+            $time.Current.BoundingRectangle.Width -gt 0 -and $header.Current.BoundingRectangle.Contains($time.Current.BoundingRectangle)
+    })
+}
+
 function Open-TestWindow($name, [string] $shell) {
     $editor = Find-Control ([AutomationElement]::AutomationIdProperty) 'Editor'
     $editor.GetCurrentPattern([ValuePattern]::Pattern).SetValue($name)
@@ -332,6 +341,7 @@ function Test-Sync($name) {
         }
         if (Find-Row $name) { throw 'External terminal was added without Sync.' }
         Sync-TestWindow $name 'Blocked' 2
+        Expect-WindowTime $name 'Synced'
         $after = @(Get-Headers)
         if ($after.Count -le $before.Count) { throw 'Sync did not append a window header.' }
         if ($after[$before.Count - 1].Current.Name -ne 'Crash isolation') { throw 'Sync moved or renamed the existing window.' }
@@ -379,6 +389,7 @@ try {
     Write-Host 'PASS: maximized startup, narrow left list, restore and maximize'
     $title = 'Review "branch" ; & 42'
     $ps = Open-TestWindow $title 'powershell'
+    Expect-WindowTime $title 'Created'
     $cmd = Open-TestWindow '' 'cmd'
     $shellFolder = Wait-For 'PowerShell prompt folder' {
         $label = (Find-Row $title).Current.HelpText
