@@ -36,7 +36,7 @@ internal sealed class TabEntry(TerminalEntry window, TerminalTab tab) : INotifyP
     {
         var sessions = activities.Where(activity => activity.TabId == Id).ToArray();
         var status = TerminalEntry.EffectiveStatus(sessions);
-        string model = string.Join(", ", sessions.Select(session => session.Model)
+        string model = string.Join(", ", sessions.Select(session => session.ModelLabel)
             .Where(name => name.Length != 0).Distinct(StringComparer.Ordinal));
         if (tab == snapshot && Status == status && Model == model)
         {
@@ -56,7 +56,13 @@ internal sealed class CopilotActivity(string initialTitle, ActivityStatus status
 
     internal string? Folder { get; set; }
 
+    internal string? SessionId { get; set; }
+
     internal string Model { get; set; } = string.Empty;
+
+    internal string ReasoningEffort { get; set; } = string.Empty;
+
+    internal string ModelLabel => Model.Length == 0 || ReasoningEffort.Length == 0 ? Model : $"{Model} ({ReasoningEffort})";
 
     internal string? TabId { get; private set; }
 
@@ -81,7 +87,7 @@ internal sealed class CopilotActivity(string initialTitle, ActivityStatus status
     }
 }
 
-internal sealed class TerminalEntry(WindowsTerminal terminal, string title, DateTimeOffset created)
+internal sealed class TerminalEntry(WindowsTerminal terminal, string title, DateTimeOffset? created = null)
     : INotifyPropertyChanged
 {
     private readonly List<CopilotActivity> activities = [];
@@ -98,7 +104,9 @@ internal sealed class TerminalEntry(WindowsTerminal terminal, string title, Date
 
     public TabLocation? SelectedLocation { get; private set; }
 
-    public DateTime Created { get; } = created.LocalDateTime;
+    public string TimeLabel { get; } = created is { } started
+        ? $"Created {started.LocalDateTime:yyyy-MM-dd HH:mm}"
+        : $"Synced {DateTime.Now:yyyy-MM-dd HH:mm}";
 
     public ActivityStatus Status { get; private set; }
 

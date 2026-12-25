@@ -67,6 +67,18 @@ function Open-TestWindow($name, [string] $shell) {
             Where-Object { $_.ProcessId -notin $before -and $_.CommandLine.Contains($exe) })
         if ($candidate.Count -eq 1) { $candidate[0].ProcessId }
     }
+    $hwnd = Register-TestWindow $shellProcessId
+    [void](Wait-For "maximized $shell window" { [DesktopTest.Windows]::IsZoomed($hwnd) })
+    $label = if ($name) { $name } else { 'Untitled window' }
+    [void](Wait-For "list entry for $label" {
+        $errorLabel = Find-Control ([AutomationElement]::AutomationIdProperty) 'ErrorMessage'
+        if ($errorLabel -and $errorLabel.Current.Name) { throw $errorLabel.Current.Name }
+        Find-Row $label
+    })
+    return $shellProcessId
+}
+
+function Register-TestWindow($shellProcessId) {
     $nonce = [guid]::NewGuid().ToString('N')
     $server = [NamedPipeServerStream]::new("TerminalManager.Probe.$nonce", 'In', 1, 'Byte', 'Asynchronous, CurrentUserOnly')
     try {
@@ -81,14 +93,7 @@ function Open-TestWindow($name, [string] $shell) {
         throw 'Test shell is not in Windows Terminal.'
     }
     $script:owned[$shellProcessId] = $hwnd
-    [void](Wait-For "maximized $shell window" { [DesktopTest.Windows]::IsZoomed($hwnd) })
-    $label = if ($name) { $name } else { 'Untitled window' }
-    [void](Wait-For "list entry for $label" {
-        $errorLabel = Find-Control ([AutomationElement]::AutomationIdProperty) 'ErrorMessage'
-        if ($errorLabel -and $errorLabel.Current.Name) { throw $errorLabel.Current.Name }
-        Find-Row $label
-    })
-    return $shellProcessId
+    return $hwnd
 }
 
 function Connect-Status([uint32] $shellProcessId, [byte] $state) {
@@ -98,7 +103,7 @@ function Connect-Status([uint32] $shellProcessId, [byte] $state) {
     $client.Write([BitConverter]::GetBytes($shellProcessId), 0, 4)
     $client.WriteByte($state)
     $request = [byte[]]::new(1)
-    foreach ($kind in 0xFF, 0xFE) {
+    foreach ($kind in 0xFF, 0xFE, 0xFD, 0xFC) {
         $read = $client.ReadAsync($request, 0, 1)
         if (-not $read.Wait(5000) -or $read.Result -ne 1 -or $request[0] -ne $kind) {
             $client.Dispose()
@@ -137,6 +142,15 @@ function New-TestTab($terminal) {
         $tabs = $terminal.FindAll([TreeScope]::Descendants, $tabItem)
         if ($tabs.Count -eq $count + 1) { $tabs[$count] }
     }
+}
+
+function Minimize-TestWindow($window) {
+    # Native tab selection can finish activating the window after UIA returns.
+    [void](Wait-For 'stable minimized window before the manager action' {
+        [void][DesktopTest.Windows]::ShowWindow($window, 6)
+        Start-Sleep -Milliseconds 300
+        [DesktopTest.Windows]::IsIconic($window)
+    })
 }
 
 function Close-TestTab($index) {
@@ -185,8 +199,7 @@ function Test-TabSwitch($window, $client, $firstLabel) {
         [void](Wait-For 'window header preserves native selection' {
             $second.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected
         })
-        [void][DesktopTest.Windows]::ShowWindow($window, 6)
-        [void](Wait-For 'minimized two-tab terminal' { [DesktopTest.Windows]::IsIconic($window) })
+        Minimize-TestWindow $window
         Invoke-Control (@(Get-TabButtons $title)[0])
         [void](Wait-For 'manager restores the window and selects the first native tab' {
             -not [DesktopTest.Windows]::IsIconic($window) -and $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected -and
@@ -202,8 +215,7 @@ function Test-TabSwitch($window, $client, $firstLabel) {
             $tabs.Count -eq 2 -and [Automation]::Compare($first, $tabs[0]) -and [Automation]::Compare($third, $tabs[1]) -and
                 $rows.Count -eq 2 -and $rows[0].Current.ItemStatus -eq 'Blocked' -and $rows[1].Current.ItemType -eq 'Active tab'
         })
-        [void][DesktopTest.Windows]::ShowWindow($window, 6)
-        [void](Wait-For 'minimized terminal before closing its active tab' { [DesktopTest.Windows]::IsIconic($window) })
+        Minimize-TestWindow $window
         Close-TestTab 1
         [void](Wait-For 'only the first tab remains' { @(Get-TabButtons $title).Count -eq 1 })
         if (-not [DesktopTest.Windows]::IsIconic($window)) { throw 'Closing a tab restored a minimized terminal.' }
@@ -271,19 +283,82 @@ function Test-Scrolling {
     }
 }
 
-$tabItem = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::TabItem)
-$owned = @{}
-$manager = Start-Process $exe -PassThru
-try {
+function Start-TestManager {
+    $script:manager = Start-Process $exe -PassThru
     [void]$manager.WaitForInputIdle(8000)
-    $handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
+    $script:handle = Wait-For 'manager window' { $manager.Refresh(); if ($manager.MainWindowHandle -ne 0) { $manager.MainWindowHandle } }
     # An element obtained before WPF registers its provider stays an empty HWND wrapper.
-    $ui = Wait-For 'manager controls' {
+    $script:ui = Wait-For 'manager controls' {
         $root = [AutomationElement]::FromHandle($handle)
         if (Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller' $root) { $root }
     }
+    $script:list = Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller'
+}
+
+function Get-Headers {
+    $list.FindAll([TreeScope]::Descendants, [PropertyCondition]::new([AutomationElement]::AutomationIdProperty, 'WindowHeader'))
+}
+
+function Sync-TestWindow($name, $state, $count) {
+    Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'SyncButton')
+    [void](Wait-For "synced tabs, folder, model and $state status" {
+        $rows = @(Get-TabButtons $name)
+        $rows.Count -eq $count -and $rows[0].Current.ItemType -eq 'Active tab' -and
+            $rows[0].Current.ItemStatus -eq $state -and (Find-Row $name).Current.ItemStatus -eq $state -and
+            $rows[0].Current.HelpText.StartsWith("test-model (high) ($rootPath", [StringComparison]::OrdinalIgnoreCase)
+    })
+}
+
+function Test-Sync($name) {
+    & wt.exe -w new new-tab --title $name --suppressApplicationTitle -d $rootPath cmd.exe /d /k node.exe .\Tests\DesktopClient.mjs $name
+    if ($LASTEXITCODE) { throw 'Cannot start the external Windows Terminal.' }
+    $id = Wait-For 'independent shell' {
+        $shell = @(Get-CimInstance Win32_Process -Filter "Name='cmd.exe' AND CommandLine LIKE '%$name%'" -Property ProcessId)
+        if ($shell.Count -eq 1) { $shell[0].ProcessId }
+    }
+    $window = Register-TestWindow $id
+    $terminal = [AutomationElement]::FromHandle($window)
+    $first = Wait-For 'independent tab' { $terminal.FindFirst([TreeScope]::Descendants, $tabItem) }
+    $second = New-TestTab $terminal
+    try {
+        $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Select()
+        [void](Wait-For 'external title and selection' {
+            $terminal.Current.Name -eq $name -and $first.GetCurrentPattern([SelectionItemPattern]::Pattern).Current.IsSelected
+        })
+        Minimize-TestWindow $window
+        $before = @(Get-Headers)
+        if (-not $before.Count -or $before[-1].Current.Name -ne 'Crash isolation') {
+            throw "Could not locate the managed header before Sync ($($before.Count) headers)."
+        }
+        if (Find-Row $name) { throw 'External terminal was added without Sync.' }
+        Sync-TestWindow $name 'Blocked' 2
+        $after = @(Get-Headers)
+        if ($after.Count -le $before.Count) { throw 'Sync did not append a window header.' }
+        if ($after[$before.Count - 1].Current.Name -ne 'Crash isolation') { throw 'Sync moved or renamed the existing window.' }
+        if (-not [DesktopTest.Windows]::IsIconic($window)) { throw 'Sync restored the minimized window.' }
+        [void](Wait-For 'synced titles in native tab order' {
+            $rows = @(Get-TabButtons $name)
+            $rows[0].Current.Name -eq $first.Current.Name -and $rows[1].Current.Name -eq $second.Current.Name
+        })
+        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'SyncButton')
+        [void](Wait-For 'second Sync completed without additions' {
+            (Find-Control ([AutomationElement]::AutomationIdProperty) 'SyncResult').Current.Name -like 'No new windows added.*'
+        })
+        if (@(Get-Headers).Count -ne $after.Count) { throw 'Sync duplicated a window.' }
+    } finally {
+        Invoke-Control (Find-Control ([AutomationElement]::AutomationIdProperty) 'CloseButton' $second)
+    }
+    [void](Wait-For 'tab removal from synced window' { @(Get-TabButtons $name).Count -eq 1 })
+    Write-Host 'PASS: manual Sync, live external tabs, status, preserved order, minimized state and deduplication'
+    return $id
+}
+
+$tabItem = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty, [ControlType]::TabItem)
+$rootPath = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$owned = @{}
+try {
+    Start-TestManager
     $work = [System.Windows.Forms.Screen]::FromHandle($handle).WorkingArea
-    $list = Find-Control ([AutomationElement]::AutomationIdProperty) 'Scroller'
     $maximized = {
         $bounds = $ui.Current.BoundingRectangle
         $sidebar = $list.Current.BoundingRectangle
@@ -355,8 +430,7 @@ try {
     [void](Wait-For 'disconnected model leaves the shell tab' { @(Get-TabButtons $title)[0].Current.HelpText -eq $shellFolder })
     Write-Host 'PASS: literal title, independent window status, precedence, disconnect and idle'
 
-    [void][DesktopTest.Windows]::ShowWindow($owned[$ps], 6)
-    [void](Wait-For 'minimized terminal' { [DesktopTest.Windows]::IsIconic($owned[$ps]) })
+    Minimize-TestWindow $owned[$ps]
     Invoke-Control (Find-Row $title)
     [void](Wait-For 'restored terminal' { -not [DesktopTest.Windows]::IsIconic($owned[$ps]) })
     Invoke-Control (Find-Row "Close $title")
@@ -371,6 +445,8 @@ try {
 
     if ($ManyTabs) { Test-Scrolling }
     $survivor = Open-TestWindow 'Crash isolation' 'powershell'
+    $externalName = "Sync-$([guid]::NewGuid().ToString('N'))"
+    $external = Test-Sync $externalName
     Stop-Process -Id $manager.Id
     if (-not $manager.WaitForExit(4000)) { throw 'Manager did not exit.' }
     Start-Sleep -Milliseconds 500
@@ -378,6 +454,20 @@ try {
         throw 'Closing the manager closed its terminal.'
     }
     Write-Host 'PASS: the shell and its window survived manager termination'
+
+    $manager.Dispose()
+    Start-TestManager
+    if (@(Get-Headers).Count) { throw 'Restart should not automatically track any windows.' }
+    Sync-TestWindow $externalName 'Running' 1
+    # The original manager-created shell must also now be recognized by its handle.
+    (Connect-Status $survivor 0).Dispose()
+    if (-not [DesktopTest.Windows]::IsWindow($owned[$external])) { throw 'The original external terminal was lost.' }
+    [void][DesktopTest.Windows]::PostMessage($owned[$external], 0x10, 0, 0)
+    [void](Wait-For 'external close after Sync' {
+        -not [DesktopTest.Windows]::IsWindow($owned[$external]) -and -not (Find-Row $externalName)
+    })
+    $owned.Remove($external)
+    Write-Host 'PASS: Sync after manager restart, live extension reconnect, changed status and external close'
 } finally {
     if ($other) { $other.Dispose() }
     if ($blocked) { $blocked.Dispose() }
@@ -387,6 +477,8 @@ try {
             [void][DesktopTest.Windows]::PostMessage($owned[$id], 0x10, 0, 0)
         }
     }
-    if (-not $manager.HasExited) { [void]$manager.CloseMainWindow(); [void]$manager.WaitForExit(5000) }
-    $manager.Dispose()
+    if ($manager) {
+        if (-not $manager.HasExited) { [void]$manager.CloseMainWindow(); [void]$manager.WaitForExit(5000) }
+        $manager.Dispose()
+    }
 }

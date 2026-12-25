@@ -32,6 +32,25 @@ internal static partial class Native
     [LibraryImport("user32.dll")]
     internal static partial nint GetAncestor(nint window, uint flags);
 
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal delegate bool WindowCallback(nint window, nint parameter);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool EnumWindows(WindowCallback callback, nint parameter);
+
+    internal static unsafe string GetWindowTitle(nint window)
+    {
+        const int capacity = 32768;
+        fixed (char* title = new char[capacity])
+        {
+            return new string(title, 0, GetWindowText(window, title, capacity));
+        }
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW")]
+    private static unsafe partial int GetWindowText(nint window, char* title, int length);
+
     internal static unsafe string GetClassName(nint window)
     {
         const int capacity = 128;

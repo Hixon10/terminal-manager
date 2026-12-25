@@ -178,6 +178,16 @@
                 Padding="12">
             <StackPanel>
                 <DockPanel x:Name="EditorBar" Height="40">
+                    <Button x:Name="SyncButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="9,0"
+                            Background="{StaticResource Hover}" BorderBrush="{StaticResource Border}"
+                            Foreground="#242424" Style="{StaticResource Flat}" Click="SyncWindows"
+                            AutomationProperties.Name="Sync" ToolTip="Add other open Windows Terminal windows">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE895;" FontFamily="Segoe Fluent Icons" FontSize="15"
+                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="Sync" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="ShellButton" DockPanel.Dock="Right" Width="30" Margin="2,0,0,0"
                             Style="{StaticResource Glyph}" Content="&#xE70D;" FontSize="14"
                             ToolTip="Choose shell" AutomationProperties.Name="Choose shell" Click="ShowShellMenu">
@@ -226,6 +236,8 @@
                         </Grid>
                     </Border>
                 </DockPanel>
+                <TextBlock x:Name="SyncResult" Visibility="Collapsed" Margin="0,6,0,0"
+                           Style="{StaticResource Detail}" AutomationProperties.LiveSetting="Polite" />
                 <DockPanel x:Name="EditHint" Margin="0,6,0,0" Visibility="Collapsed">
                     <Button x:Name="Cancel" DockPanel.Dock="Right" Style="{StaticResource Glyph}" Content="&#xE711;"
                             ToolTip="Cancel (Esc)" AutomationProperties.Name="Cancel" Width="28" Height="28"
@@ -251,7 +263,8 @@
                 <TextBlock Text="&#xE756;" FontFamily="Segoe Fluent Icons" FontSize="32"
                            Foreground="{StaticResource Idle}" HorizontalAlignment="Center" />
                 <TextBlock Text="No windows yet" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
-                <TextBlock Text="Press Ctrl+T to start one." FontSize="15" Foreground="{StaticResource Muted}" />
+                <TextBlock Text="Press Ctrl+T to start one or Sync to add open windows." TextWrapping="Wrap"
+                           TextAlignment="Center" Margin="12,0" FontSize="15" Foreground="{StaticResource Muted}" />
             </StackPanel>
             <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False"
                           PreviewMouseMove="DragWindow" PreviewMouseLeftButtonUp="FinishDrag"
@@ -276,7 +289,7 @@
                                         <ToolTip Padding="12" Background="White" BorderBrush="{StaticResource Border}"
                                                  DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                             <StackPanel MinWidth="240">
-                                                <TextBlock Text="{Binding Created, StringFormat='Created {0:yyyy-MM-dd HH:mm}'}"
+                                                <TextBlock Text="{Binding TimeLabel}"
                                                            Style="{StaticResource Detail}" Margin="0,0,0,6" />
                                                 <TextBlock Text="{Binding PreviewMessage}">
                                                     <TextBlock.Style>
@@ -299,6 +312,7 @@
                                                 AutomationProperties.Name="{Binding DisplayTitle, StringFormat='Close {0}'}"
                                                 Click="CloseTerminal" />
                                         <Button Style="{StaticResource Flat}" HorizontalContentAlignment="Stretch" Padding="0,0,12,0"
+                                                AutomationProperties.AutomationId="WindowHeader"
                                                 AutomationProperties.Name="{Binding DisplayTitle}" AutomationProperties.ItemStatus="{Binding Status}"
                                                 AutomationProperties.HelpText="{Binding SelectedLocation.Label, FallbackValue=''}"
                                                 PreviewMouseLeftButtonDown="StartDrag" Click="ActivateTerminal">

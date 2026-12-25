@@ -108,6 +108,7 @@ internal sealed partial class MainWindow : Window, IDisposable
         renameTarget = rename;
         insertAfter = after;
         Cancel.Visibility = Visibility.Visible;
+        SyncResult.Visibility = Visibility.Collapsed;
         ErrorMessage.Visibility = Visibility.Collapsed;
         EditHint.Visibility = rename is null && after is null ? Visibility.Collapsed : Visibility.Visible;
         EditMessage.Text = rename is not null ? "Rename window" : $"New window after {after?.DisplayTitle}";
@@ -139,6 +140,72 @@ internal sealed partial class MainWindow : Window, IDisposable
     private async void SubmitCommandPrompt(object sender, RoutedEventArgs e) =>
         await SubmitAsync(Shell.CommandPrompt).ConfigureAwait(true);
 
+    private async void SyncWindows(object sender, RoutedEventArgs e)
+    {
+        SyncResult.Visibility = Visibility.Collapsed;
+        ErrorMessage.Visibility = Visibility.Collapsed;
+        List<nint> handles;
+        try
+        {
+            handles = WindowsTerminal.FindOpenWindows();
+        }
+        catch (Win32Exception ex)
+        {
+            ShowError("Cannot find Windows Terminal windows. " + ex.Message);
+            return;
+        }
+
+        var refreshes = new List<Task>();
+        int skipped = 0;
+        foreach (nint handle in handles)
+        {
+            if (entries.Any(item => item.Terminal.Handle == handle && item.Terminal.IsOpen))
+            {
+                continue;
+            }
+
+            WindowsTerminal? terminal = null;
+            try
+            {
+                terminal = new WindowsTerminal(handle);
+                string name = Native.GetWindowTitle(handle).Trim();
+                if (!terminal.IsOpen)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                var entry = new TerminalEntry(terminal, name);
+                entries.Add(entry);
+                terminal = null;
+                refreshes.Add(entry.RefreshTabsAsync());
+            }
+            catch (Exception ex) when (ex is Win32Exception or InvalidDataException)
+            {
+                // A window may have closed or be running as administrator.
+                skipped++;
+            }
+            finally
+            {
+                terminal?.Dispose();
+            }
+        }
+
+        SyncResult.Text = refreshes.Count switch
+        {
+            0 => "No new windows added.",
+            1 => "Added 1 window.",
+            _ => $"Added {refreshes.Count} windows.",
+        };
+        if (skipped != 0)
+        {
+            SyncResult.Text += $" Unavailable or elevated: {skipped}.";
+        }
+
+        SyncResult.Visibility = Visibility.Visible;
+        await Task.WhenAll(refreshes).ConfigureAwait(true);
+    }
+
     private async Task SubmitAsync(Shell shell)
     {
         if (!EditorBar.IsEnabled)
@@ -158,6 +225,7 @@ internal sealed partial class MainWindow : Window, IDisposable
         var created = DateTimeOffset.Now;
         EditorBar.IsEnabled = false;
         Cancel.Visibility = Visibility.Collapsed;
+        SyncResult.Visibility = Visibility.Collapsed;
         ErrorMessage.Visibility = Visibility.Collapsed;
         EditMessage.Text = "Opening Windows Terminal...";
         EditHint.Visibility = Visibility.Visible;

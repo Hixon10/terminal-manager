@@ -12,6 +12,7 @@ internal enum Shell
 
 internal sealed class WindowsTerminal : IDisposable
 {
+    private const string WindowClass = "CASCADIA_HOSTING_WINDOW_CLASS";
     private const string AppId = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
     private const string PowerShellProfile = "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}";
     private const string CommandPromptProfile = "{0caa0dad-35be-5f56-a8ff-afceeeaa6101}";
@@ -20,9 +21,9 @@ internal sealed class WindowsTerminal : IDisposable
     private const uint RootOwner = 3;
     private readonly string marker = "TerminalManager." + Guid.NewGuid().ToString("N");
 
-    private WindowsTerminal(nint handle)
+    internal WindowsTerminal(nint handle)
     {
-        if (Native.GetClassName(handle) != "CASCADIA_HOSTING_WINDOW_CLASS")
+        if (Native.GetClassName(handle) != WindowClass)
         {
             throw new InvalidDataException("Windows Terminal did not report a usable window.");
         }
@@ -40,6 +41,25 @@ internal sealed class WindowsTerminal : IDisposable
     internal bool IsOpen => Native.GetProp(Handle, marker) == 1;
 
     internal bool IsForeground => IsOpen && Native.GetAncestor(Native.GetForegroundWindow(), RootOwner) == Handle;
+
+    internal static List<nint> FindOpenWindows()
+    {
+        var handles = new List<nint>();
+        if (!Native.EnumWindows((window, _) =>
+        {
+            if ((Native.IsWindowVisible(window) || Native.IsIconic(window)) && Native.GetClassName(window) == WindowClass)
+            {
+                handles.Add(window);
+            }
+
+            return true;
+        }, 0))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+
+        return handles;
+    }
 
     internal static async Task<WindowsTerminal> OpenAsync(Shell shell, CancellationToken cancellationToken)
     {
